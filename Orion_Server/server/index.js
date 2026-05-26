@@ -1135,7 +1135,7 @@ password=${password||''}
     if (!q) return res.json({ results: [] });
     try {
       const config = getConfig();
-      const key = config.tmdbApiKey || '';
+      const key = config.tmdbApiKey || ' ';
       const endpoint = type === 'tv'
         ? `https://api.themoviedb.org/3/search/tv?api_key=${key}&query=${encodeURIComponent(q)}`
         : `https://api.themoviedb.org/3/search/movie?api_key=${key}&query=${encodeURIComponent(q)}`;
