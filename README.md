@@ -1,32 +1,19 @@
 # Orion
 
-> A self-hosted **IPTV and 24/7 streaming platform** for Proxmox — not a traditional media server. Orion turns your library and IPTV sources into **live broadcast channels** with multi-GPU hardware transcoding and HLS distribution.
+> A self-hosted **media server, IPTV and 24/7 channel platform**. Browse and play your movies, TV shows, music and music videos, or turn your library and IPTV sources into **live broadcast channels** with hardware transcoding and HLS streaming.
 
-**One-line install on Proxmox host:**
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/rpoltera/Orion/main/Orion_Server/create_lxc.sh)
-```
-
-![Orion Logo](https://github.com/rpoltera/Orion/blob/main/Orion_Server/assets/icon.png)
+![Orion Logo](Orion_Server/assets/icon.png)
 
 **Status:** Alpha &nbsp;·&nbsp; **License:** Custom Attribution
 
 ---
 
-## What Orion is (and isn't)
+## What Orion does
 
-**Is:**
-- A **24/7 broadcasting platform** — your library becomes scheduled live channels
-- An **IPTV aggregator** — import M3U/M3U8 sources, rebroadcast as HLS
-- A **multi-GPU transcoding system** with real-time load balancing
-- A **real-time HLS streaming server** with per-channel ffmpeg playout
-
-**Isn't:**
-- A Plex/Jellyfin-style "browse and click play" media server
-- A DVR
-- A simple file streamer or VOD service
-
-Think of it as **your own cable TV station** — you decide what plays on each channel, when, and from what sources. Channels run continuously whether anyone is watching or not.
+- **Media library** — browse and play movies, TV shows, music and music videos, with collections and custom libraries
+- **24/7 channels** — your library becomes scheduled live channels, like your own cable TV station
+- **IPTV** — import M3U/M3U8 sources and rebroadcast them as HLS
+- **TV app** — a native Roku client in [`Orion_Roku`](Orion_Roku)
 
 ---
 
@@ -38,112 +25,116 @@ Created by **Raymond Poltera**
 
 ## ✨ Features
 
+### 🏠 Home and Library
+- **Configurable Home page** — choose which sections appear and their order in Settings → Home Layout
+- Home sections include Continue Watching, recently released and recently added movies, TV series, new episodes, recommendations, collections, holiday collections, music and music videos
+- **Collections** — auto collections, holiday collections with seasonal artwork, and custom libraries
+- **Trailer previews** and a Home page trailer hero
+- **Users** — profiles with PIN/password sign-in and per-user or per-group media access
+- Metadata and artwork sources including TMDB, OMDb, YouTube, Last.fm and Fanart.tv (API keys are set in Settings)
+
+### 🎬 Library Scanner
+- Scans local folders or mounted network shares for movies, TV shows, music and music videos
+- Re-scan on demand or on a schedule
+
+### 🌐 Pluto TV
+- Includes playback handling for Pluto TV live sources
+
+### 📺 Roku Client
+- Home sections, order and visibility come from the server's Home Layout
+- Movies, TV, music, music videos, search and live TV
+- Profile sign-in, with access rules enforced by the server
+
+See [Roku setup](#-roku-setup) below.
+
 ### 📡 Channel Engine
-- **24/7 custom channels** — Build channels from your library with rotating playlists, time-blocked schedules (kids in morning, sitcoms at night, etc.)
-- **Concat-based playout** — Each channel runs as a continuous ffmpeg process reading a curated playlist file
-- **Live IPTV passthrough** — Import any M3U/M3U8 source, rebroadcast as HLS to your local network
-- **EPG (Electronic Program Guide)** — Schedule view showing what's playing now and next
-- **Per-channel transcoding** — Independent resolution/bitrate/encoder settings per channel
+- **24/7 custom channels** — built from your library with rotating playlists and time-blocked schedules
+- **Per-episode playout** — each episode is played by its own ffmpeg process into one continuous HLS channel, so a bad file costs only that episode
+- **Pre-segmented playback** — pre-built HLS renditions can be copied without re-encoding; a channel can optionally be served directly from them with no ffmpeg process
+- **Live IPTV** — import M3U/M3U8 sources and rebroadcast them to your network
+- **Program guide** — what's playing now and next
 
 ### ⚡ Hardware Transcoding
-- **Multi-GPU NVIDIA NVENC** with live load balancing — Orion tracks per-GPU encoder load and assigns new streams to the least-loaded GPU
-- **Intel QSV** and **AMD AMF** support (auto-detected on first launch)
-- **CUDA-accelerated scaling** (`scale_cuda`) — full GPU pipeline, no CPU bottleneck
-- **10-bit HEVC detection** — Pascal GPUs (P40, GTX 10xx) can't NVENC-encode 10-bit. Orion auto-detects these sources and routes them to the convert service for re-encoding
-- Configurable bitrate, max resolution, audio channels, audio language preference
+- **NVIDIA NVENC**, including multiple GPUs, with channels assigned across them
+- **Intel QSV** and **AMD AMF** encoder detection
+- **CPU fallback** with `libx264`
+- Configurable bitrate, resolution and audio settings
 
-### 🔄 Three-Service Architecture
+Hardware support varies between Orion's playback paths. The 24/7 playout engine decodes on the CPU and transcodes with NVENC.
+
+### 🔄 Services
 
 | Service | Port | Purpose |
 |---|---|---|
-| `orion` | 3001 | API · web UI · live playout engine · channel scheduling |
-| `orion-preseg` | 3002 | Pre-segmentation worker — converts library files to HLS-ready chunks |
-| `orion-convert` | 3003 | Format conversion queue — re-encodes incompatible files (10-bit HEVC, weird codecs) to a uniform target |
+| `orion` | 3001 | API · web UI · playout engine · channel scheduling |
+| `orion-preseg` (optional) | 3002 (local only) | Pre-segmentation worker — builds HLS-ready renditions ([`preseg-service.js`](Orion_Server/server/preseg-service.js)) |
+| `orion-convert` (optional) | 3003 (local only) | Converts 10-bit video to 8-bit ([`convert-service.js`](Orion_Server/server/convert-service.js)) |
 
-Each service has its own systemd unit, its own config, its own port, and can be restarted independently without disrupting the others.
+The installer sets up **only the `orion` service**. To use either worker, run it yourself or create a systemd unit for it.
 
-### 🗄️ Storage Layer
+### 🗄️ Storage
 
 **SQLite database** (`/var/lib/orion/orion.db`):
 
 | Table | Contents |
 |---|---|
-| `media_probe` | ffprobe results per file — codec, resolution, bit depth, audio language, duration |
-| `item_details` | Per-item metadata (titles, descriptions, tags) |
-| `hls_status` | Pre-segmentation state per file (queued / running / done / error) |
-| `convert_status` | Convert queue state per file (with progress, ETA, GPU assignment) |
-| `meta` | System-level metadata and migration state |
-| `kv_objects` / `kv_arrays` | Generic key/value stores for config |
+| `item_details` | Per-item metadata |
+| `hls_status` | Pre-segmentation state per file |
+| `convert_status` | Conversion queue state (created by `orion-convert`) |
+| `meta` | System metadata and migration state |
+| `kv_objects` / `kv_arrays` | Key/value storage for settings and lists |
 
-**JSON configuration files** (`/var/lib/orion/`):
+**Files** in `/var/lib/orion/` include:
 
-| File | Purpose |
+| Path | Purpose |
 |---|---|
-| `config.json` | Service map (which services run on which ports) |
-| `iptv_channels.json` | Master IPTV channel catalog with source URLs |
-| `sf/config.json` | StreamForge runtime — transcoding settings, GPU count, encoder, audio prefs |
-| `sf/channels.json` | Custom channel definitions (id, name, content rules) |
-| `sf/streams.json` | Active stream state |
-| `sf/preseg.json` | Pre-segmentation worker config |
+| `config.json` | Main configuration |
+| `iptv_channels.json` | IPTV channel catalog |
+| `sf/config.json` | StreamForge transcoding settings |
+| `sf/channels.json` | Custom channel definitions |
+| `sf/streams.json` | Stream state |
+| `sf/preseg.json` | Pre-segmentation records |
 | `sf/preseg-queue.json` | Pending pre-segmentation jobs |
 | `sf/probe-cache.json` | Cached ffprobe results |
-| `sf/concat/{uuid}.txt` | Per-channel concat playlist (the file list each channel cycles through) |
-| `sf/hls/{uuid}/` | Per-stream HLS segments and manifests served to clients |
+| `sf/hls/{id}/` | HLS manifests and segments for each channel |
 
-All of this is editable via the **Settings** page in the web UI.
-
-### 🎬 Library Scanner
-- Scans local folders or NFS mounts for movies, TV shows, music, music videos
-- **Automatic probing** — duration, codec, resolution, bit depth, audio language, audio channels
-- **Global search** across the entire library in milliseconds
-- SQLite-backed — fast even with 40,000+ items
-- Re-scan on demand or on schedule
-
-### 🤖 AI Suggestions
-Built-in system auditor pluggable to **OpenAI**, **Anthropic**, or local **Ollama**:
-- Ranked findings (🔴 critical / 🟡 warning / 🔵 info) with expandable evidence
-- **Copy for AI** — one-click full snapshot ready to paste into ChatGPT/Claude/Gemini
-- **JSON snapshot download** for offline analysis
-- Snapshot includes: system stats, GPU telemetry, service health, recent journalctl errors per service, library counts, redacted sfConfig
+### 🤖 AI
+AI features can use **Anthropic**, **OpenAI**, or a local **Ollama** model. Choose the provider in Settings → AI.
 
 ### 📊 System Status
-Live monitoring dashboard:
-- CPU per-core utilization with rolling history
-- Memory + swap usage
-- Disk usage with per-mount breakdown
-- Network throughput (RX/TX) with rate calculation
-- GPU panels per device — utilization, encoder load, memory, temperature
-- Service health indicators with recent error feed per service
+Settings includes **System Status**, **Background Services**, **Scheduler**, **Activity** and **Debug** pages.
 
 ### 🎨 Themes
-Disney+ · Plex · Netflix · Midnight Purple · Emerald Night — switch in Settings → Appearance
-
-### 🌐 External Service Integration
-Pluto TV · The Roku Channel · (more in development)
+Disney+ · Plex Classic · Netflix Dark · Midnight Purple · Emerald Night
 
 ---
 
 ## 🚀 Getting Started
 
-### Recommended: One-line install on Proxmox host
+### Proxmox LXC install
+
+Run on the **Proxmox host**:
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/rpoltera/Orion/main/Orion_Server/create_lxc.sh)
 ```
 
-Creates an LXC container with:
-- Ubuntu 22.04 LTS
-- Node.js v18+
-- FFmpeg with NVENC support
-- NVIDIA driver hooks (for GPU passthrough)
-- systemd units for the three services
+The script asks for storage, memory, CPU, disk, network and NAS (Samba/CIFS) settings. It creates a **privileged** Ubuntu 22.04 container and installs:
 
-### Manual install (any Linux)
+- Node.js 20
+- FFmpeg (Ubuntu package)
+- yt-dlp
+- Orion, with the `orion` systemd service
+
+The script does **not** set up GPU passthrough or NVIDIA drivers. Configure those separately for hardware transcoding.
+
+> ⚠️ **Fresh installs only.** The container install script ([`install_container.sh`](Orion_Server/scripts/install_container.sh)) deletes `/opt/orion` and `/var/lib/orion`. Do not run it on an existing Orion installation — you will lose your database and settings.
+
+### Manual install (Linux)
 
 **Prerequisites:**
-- Node.js v18+
-- FFmpeg in `$PATH` (with NVENC for NVIDIA hardware acceleration)
-- SQLite
+- Node.js 20
+- FFmpeg in `$PATH` (built with NVENC for NVIDIA hardware encoding)
 
 ```bash
 git clone https://github.com/rpoltera/Orion.git
@@ -157,57 +148,51 @@ Open `http://<host>:3001` in your browser.
 
 ---
 
+## 📺 Roku Setup
+
+1. Zip the **contents** of [`Orion_Roku`](Orion_Roku), so that `manifest` is at the top level of the zip.
+2. Enable **Developer Mode** on the Roku.
+3. Open `http://<roku-ip>` from a computer on the same network, sign in, and upload the zip.
+4. Open Orion on the Roku, enter your server address (`http://<server-ip>:3001`), and sign in to a profile.
+
+The Roku app needs a server version that provides the Home layout, so keep the server and app up to date together.
+
+---
+
 ## ⚠️ Platform Support
 
 | Platform | Status |
 |---|---|
 | **Linux — Proxmox LXC** | ✅ Primary supported target |
-| **Linux — bare metal / VM** | ✅ Should work |
+| **Linux — bare metal / VM** | ❓ Expected to work |
 | **Windows** | 🚧 In development |
 | **macOS** | ❓ Untested |
 
 ---
 
-## 🛠 Hardware Transcoding Matrix
+## 📡 Managing the Server
 
-| GPU Family | Video Encoder | Notes |
-|---|---|---|
-| NVIDIA Pascal (P40, GTX 10xx) | `h264_nvenc` / `hevc_nvenc` | 8-bit encode only |
-| NVIDIA Turing+ (RTX 20xx and newer) | `h264_nvenc` / `hevc_nvenc` | 10-bit encode supported |
-| Intel (QuickSync) | `h264_qsv` / `hevc_qsv` | |
-| AMD | `h264_amf` / `hevc_amf` | |
-| **Fallback** | `libx264` (CPU) | When no GPU detected |
-
-NVENC concurrent session limits are respected. The convert service auto-queues 10-bit HEVC sources for re-encoding when the live encoder can't handle them.
-
----
-
-## 📡 Managing Services
-
-Inside the LXC:
+Inside the container:
 
 ```bash
-systemctl status orion orion-preseg orion-convert
-systemctl restart orion-convert    # restart one without disturbing the others
-journalctl -u orion -f             # live log
+systemctl status orion
+systemctl restart orion
+journalctl -u orion -f
 ```
 
-Or use the **Services** tab in the web UI for one-click start/stop/restart and log inspection.
+Installs made with the script also get two update commands. Both use `git pull`, so check for local code changes first.
+
+```bash
+orion-update           # pull, install, rebuild the web UI, restart
+orion-update-server    # pull, install and restart, without rebuilding the web UI
+```
 
 ---
 
-## 🛡️ Production Hardening
+## 🔒 Privacy and Terms
 
-For deployments doing serious transcoding work, run the included `orion-host-hardening.sh` on the Proxmox host. It configures:
-
-- Coredumps disabled (prevents NFS deadlock chains)
-- Per-service `MemoryMax` cgroup limits with `OOMPolicy=continue`
-- NFS soft-mount semantics (kernel sync can't wedge)
-- Hardware watchdog (softdog) — auto-reboot in 3 minutes if anything hangs
-- LXC memory + swap rebalancing
-- Optional 4am nightly reboot as defense-in-depth
-
-The typical failure mode goes from "host wedged, manual reboot required" to "service auto-respawns in 5 seconds, you don't notice."
+- [Privacy Policy](PRIVACY.md)
+- [Terms of Use](TERMS.md)
 
 ---
 
@@ -224,4 +209,4 @@ Open source under a **Custom Attribution License**.
 
 ## 🙏 Built With
 
-Node.js · Express · React · Tailwind CSS · SQLite · FFmpeg · NVIDIA Video Codec SDK · hls.js
+Node.js · Express · React · SQLite · FFmpeg · NVIDIA Video Codec SDK · hls.js
