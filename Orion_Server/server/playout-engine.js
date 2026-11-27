@@ -1,10 +1,25 @@
-// [PATCHED] Multi-GPU spread - deterministic GPU per channel (hash-based, stable across restarts)
-// [PATCHED] Live-load-balanced GPU picker — replaces sticky channel-id hash.
-// Tracks active stream count per GPU; picks the least-loaded GPU at spawn time.
-// Tie-break uses the original channel-id hash so a single channel restarting tends
-// to land on the same GPU (preserves cache locality when load is even).
-const _playoutGpuLoad = [0, 0, 0, 0];
+// Live-load-balanced GPU picker.  The old implementation hard-coded four GPU
+// slots, which caused a container with a single passed-through card to assign
+// some channels to CUDA devices 1â€“3.  Always derive the slots from devices
+// visible *inside this process*.
+let _playoutGpuLoad = [];
+function _visibleGpuCount() {
+  try {
+    const count = Number(require('./capabilities')().gpuCount);
+    if (Number.isFinite(count) && count > 0) return Math.floor(count);
+  } catch (_) {}
+  return 1;
+}
+
+function _syncPlayoutGpuSlots() {
+  const count = _visibleGpuCount();
+  if (_playoutGpuLoad.length > count) _playoutGpuLoad.length = count;
+  while (_playoutGpuLoad.length < count) _playoutGpuLoad.push(0);
+  return count;
+}
+
 function _gpuForChannel(id) {
+  _syncPlayoutGpuSlots();
   let min = _playoutGpuLoad[0];
   for (let i = 1; i < _playoutGpuLoad.length; i++) if (_playoutGpuLoad[i] < min) min = _playoutGpuLoad[i];
   const candidates = [];
@@ -43,7 +58,7 @@ function _detectCodecSync(filePath) {
     const cp = require('child_process');
     const out = cp.execSync(`ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "${filePath.replace(/"/g, '\\"')}"`, { encoding: 'utf8', timeout: 3000 });
     // ffprobe prints the codec twice for MPEG-TS (once per program, once
-    // standalone), so this returned "h264\nh264" — which never equals
+    // standalone), so this returned "h264\nh264" â€” which never equals
     // 'h264', so the copy-mode check failed and every preseg-backed
     // channel transcoded instead of stream-copying.
     return (out.trim().split('\n')[0] || '').trim();
@@ -52,24 +67,24 @@ function _detectCodecSync(filePath) {
 
 
 // ============================================================================
-// playout-engine.js — Clean StreamForge playout engine
+// playout-engine.js â€” Clean StreamForge playout engine
 // ============================================================================
 //
 // REPLACES the broken playout/schedule/HLS code in streamforge.js with a clean
 // architecture inspired by ErsatzTV:
 //
-//   1. PRE-COMPUTED PLAYLISTS — Each channel has its next 24h of content
+//   1. PRE-COMPUTED PLAYLISTS â€” Each channel has its next 24h of content
 //      computed once and cached in memory + written to a concat playlist file.
 //      Schedule and "now playing" queries are flat lookups, NOT computations.
 //
-//   2. ONE FFMPEG PER CHANNEL — Each non-live channel runs a single persistent
+//   2. ONE FFMPEG PER CHANNEL â€” Each non-live channel runs a single persistent
 //      ffmpeg using `-f concat` demuxer. Episodes transition INSIDE ffmpeg.
 //      No exit-handler restart, no spawn race, no kill loop.
 //
-//   3. LIVE IPTV UNCHANGED — Channels with `liveStreamId` are not touched by
+//   3. LIVE IPTV UNCHANGED â€” Channels with `liveStreamId` are not touched by
 //      this engine. streamforge.js continues to handle those exactly as before.
 //
-//   4. AI PROGRAMMING UNCHANGED — This engine consumes whatever
+//   4. AI PROGRAMMING UNCHANGED â€” This engine consumes whatever
 //      seriesSchedule.episodes / libraryLoop / playout / genreLoops the rest
 //      of streamforge.js produces, including AI-generated programming.
 //
@@ -110,6 +125,13 @@ function _detectCodecSync(filePath) {
 const fs = require('fs');
 const path = require('path');
 const { spawn, execSync } = require('child_process');
+const { EventEmitter } = require('events');
+// Cached manifest reads + ffprobe results (see sync-cache.js): keeps the single
+// event loop free during startup and episode changes.
+const _sc = require('./sync-cache');
+const _RS = require('./restart-survival');   // [RESTART-SURVIVE] adopt ffmpegs that outlived the previous Orion
+const _PROBE_STREAMS_CMD = (f) => 'ffprobe -v error -show_entries format=duration:stream=index,codec_type,codec_name,pix_fmt,height,field_order:stream_tags=language:stream_disposition=attached_pic -of json ' + JSON.stringify(f);
+const _PROBE_CODECDUR_CMD = (f) => 'ffprobe -v error -select_streams v:0 -show_entries stream=codec_name:format=duration -of default=nw=1:nk=1 ' + JSON.stringify(f);
 
 const HLS_BASE = '/var/lib/orion/sf/hls';
 const PLAYLIST_BASE = '/var/lib/orion/sf/concat';
@@ -122,9 +144,20 @@ const streams = new Map();   // channelId -> { proc, startedAt, channelId, resta
 let deps = null;             // injected by init()
 let started = false;
 
-// ──────────────────────────────────────────────────────────────────────────────
+// [720-PILOT] separate rendition store for channels with output720=true
+let _db720 = { mtime: 0, data: {} };
+function _get720Db() {
+  try {
+    const f = '/var/lib/orion/sf/preseg720.json';
+    const m = fs.statSync(f).mtimeMs;
+    if (m !== _db720.mtime) { _db720 = { mtime: m, data: JSON.parse(fs.readFileSync(f, 'utf8')) }; }
+  } catch {}
+  return _db720.data;
+}
+
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // INIT
-// ──────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function init(injectedDeps) {
   deps = {
@@ -135,20 +168,21 @@ function init(injectedDeps) {
     ffmpegPath: injectedDeps.ffmpegPath || '/usr/bin/ffmpeg',
     outputWidth: injectedDeps.outputWidth || 854,
     outputHeight: injectedDeps.outputHeight || 480,
+    playbackCoordinator: injectedDeps.playbackCoordinator || null, // [PHASE0-OBSERVE]
   };
   try { fs.mkdirSync(PLAYLIST_BASE, { recursive: true }); } catch {}
   try { fs.mkdirSync(HLS_BASE, { recursive: true }); } catch {}
 }
 
-function start() {
+function start({ prebuffer = true } = {}) {
   if (started) return;
   started = true;
   const channels = deps.getChannels() || [];
-  console.log(`[PlayoutEngine] Starting — ${channels.length} channels`);
+  console.log(`[PlayoutEngine] Starting â€” ${channels.length} channels`);
 
   // Stagger channel startup to avoid all ffmpegs spawning at exactly the same moment
-  channels.forEach((ch, i) => {
-    if (ch.liveStreamId) return; // skip live IPTV — handled elsewhere
+  if (prebuffer) channels.forEach((ch, i) => {
+    if (ch.liveStreamId || ch.active === false) return; // skip live IPTV â€” handled elsewhere
     setTimeout(() => {
       try {
         regeneratePlaylist(ch);
@@ -180,12 +214,12 @@ function start() {
   }, REFRESH_INTERVAL_MS);
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PLAYLIST GENERATION
-// ──────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function buildPlaylistItems(ch) {
-  if (!deps) throw new Error('PlayoutEngine not initialized — call init() first');
+  if (!deps) throw new Error('PlayoutEngine not initialized â€” call init() first');
   let items = [];
   const targetSeconds = PLAYLIST_HOURS * 3600;
   let totalSeconds = 0;
@@ -211,7 +245,7 @@ function buildPlaylistItems(ch) {
     return true;
   };
 
-  // ── timeBlocks (chained shift-scheduling) [PATCHED v3] ──
+  // â”€â”€ timeBlocks (chained shift-scheduling) [PATCHED v3] â”€â”€
   let _tbHandled = false;
   if (Array.isArray(ch.timeBlocks) && ch.timeBlocks.length) {
     const _now = new Date();
@@ -287,7 +321,7 @@ function buildPlaylistItems(ch) {
       }
     }
   }
-  // ── seriesSchedule (interleaved show-rotation) [PATCHED v4] ──
+  // â”€â”€ seriesSchedule (interleaved show-rotation) [PATCHED v4] â”€â”€
   if (!_tbHandled && ch.seriesSchedule?.episodes?.length) {
     let eps = ch.seriesSchedule.episodes.slice();
     const _showTitlesArr = Array.isArray(ch.seriesSchedule.showTitles)
@@ -398,7 +432,7 @@ function buildPlaylistItems(ch) {
       tryPush(ep.mediaId, item, ep.duration);
     }
   }
-    // ── libraryLoop (everything in a library, sorted or shuffled) ──
+    // â”€â”€ libraryLoop (everything in a library, sorted or shuffled) â”€â”€
   else if (!_tbHandled && ch.libraryLoop?.libraryId && !ch.playout?.length && !(ch.genreLoops?.length || ch.genreLoop)) {
     let libItems = deps.getMediaCombined().filter(m => m.libraryId === ch.libraryLoop.libraryId);
     if (!libItems.length) {
@@ -423,7 +457,7 @@ function buildPlaylistItems(ch) {
       i++;
     }
   }
-  // ── playout (explicit ordered list) ──
+  // â”€â”€ playout (explicit ordered list) â”€â”€
   else if (!_tbHandled && ch.playout?.length) {
     let i = 0;
     const safety = ch.playout.length * 50;
@@ -459,7 +493,7 @@ function buildPlaylistItems(ch) {
       i++;
     }
   }
-  // ── genreLoops (shuffle within genres) ──
+  // â”€â”€ genreLoops (shuffle within genres) â”€â”€
   else if (!_tbHandled && (ch.genreLoops?.length || ch.genreLoop)) {
     const wantedGenres = (ch.genreLoops || [ch.genreLoop]).map(g => String(g && g.genre ? g.genre : g).toLowerCase());
     const matched = deps.getMediaCombined().filter(m => {
@@ -491,8 +525,8 @@ function regeneratePlaylist(ch) {
     const future = ch.scheduledPrograms.filter(p => p.end > now);
     items = [];
     // [PATCHED] Dual-key lookup:
-    //   Primary: mediaId (UUID) — exact file
-    //   Secondary: (seriesTitle, season, episode) — logical episode, survives re-imports
+    //   Primary: mediaId (UUID) â€” exact file
+    //   Secondary: (seriesTitle, season, episode) â€” logical episode, survives re-imports
     const _norm = v => String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
     const mediaById = new Map();
     const mediaBySeriesEp = new Map();
@@ -534,7 +568,7 @@ function regeneratePlaylist(ch) {
       });
     }
     if (items.length) {
-      fromSchedule = true;  // [LOCKSTEP] items came from scheduledPrograms — DO NOT reorder
+      fromSchedule = true;  // [LOCKSTEP] items came from scheduledPrograms â€” DO NOT reorder
       console.log('[PlayoutEngine] ' + ch.name + ': loaded ' + items.length + ' items (primary=' + primaryHits + ', secondary=' + secondaryHits + ', fallback=' + fallbackHits + ', missed=' + missed + ') [LOCKSTEP]');
     } else {
       items = buildPlaylistItems(ch);
@@ -543,12 +577,12 @@ function regeneratePlaylist(ch) {
     items = buildPlaylistItems(ch);
   }
   // [PATCHED] Daily shuffle - rotates show times day-to-day to prevent same-time repetition
-  // [LOCKSTEP] Skip when items came from scheduledPrograms — EPG would drift
+  // [LOCKSTEP] Skip when items came from scheduledPrograms â€” EPG would drift
   if (!fromSchedule && ch.dailyShuffle) items = _dailyShuffleItems(items, ch.id);
   if (!items.length) { console.warn('[PlayoutEngine] No items'); return null; }
   // [PATCHED no-backback] Defensive: kill any back-to-back same-show pairs across the entire playlist.
-  // Works by file path — independent of metadata bugs / dedup logic upstream.
-  // [LOCKSTEP] Skip when items came from scheduledPrograms — schedule generator already deduped
+  // Works by file path â€” independent of metadata bugs / dedup logic upstream.
+  // [LOCKSTEP] Skip when items came from scheduledPrograms â€” schedule generator already deduped
   if (!fromSchedule) (function killBackToBack() {
     const _showOf = (it) => {
       if (!it || !it.filePath) return null;
@@ -569,7 +603,7 @@ function regeneratePlaylist(ch) {
           if (!sj || sj === a) continue;
           const prevJ = _showOf(items[j-1]);
           const nextJ = j+1 < items.length ? _showOf(items[j+1]) : null;
-          // moving items[j] into position i: check it doesn't equal items[i-1] (a) — already does
+          // moving items[j] into position i: check it doesn't equal items[i-1] (a) â€” already does
           // also check that items[i+1] won't equal sj
           const nextI = i+1 < items.length ? _showOf(items[i+1]) : null;
           if (nextI === sj) continue;
@@ -617,7 +651,7 @@ function regeneratePlaylist(ch) {
   })();
   // [RESUME-FIX] First try absolute wall-clock lookup against items' scheduledStart/End windows.
   // This survives orion restarts because scheduledPrograms persists in channels.json with the
-  // original start times — we just need to find which item's window contains "now".
+  // original start times â€” we just need to find which item's window contains "now".
   let idx = 0, ip = 0;
   const _now = Date.now();
   let _foundByTime = false;
@@ -644,17 +678,15 @@ function regeneratePlaylist(ch) {
     console.log('[PlayoutEngine] ' + ch.name + ': [RESUME-FALLBACK] idx=' + idx + ' ip=' + ip + 's (loop math)');
   }
   // libraryLoop: metadata duration unreliable, skip wallclock seek and start at top
-  // [PATCHED] wallclock seek RE-ENABLED — keep idx/ip from calculation above
+  // [PATCHED] wallclock seek RE-ENABLED â€” keep idx/ip from calculation above
   // [PATCHED] Probe first file: clamp ip if it exceeds actual duration OR if source is HEVC (NVDEC seek artifacts)
   try {
-    const _probe = require('child_process').execSync(
-      'ffprobe -v error -select_streams v:0 -show_entries stream=codec_name:format=duration -of default=nw=1:nk=1 ' + JSON.stringify(items[idx].filePath),
-      { timeout: 3000 }
-    ).toString().trim().split('\n');
+    const _probe = _sc.probeSync('codecdur', items[idx].filePath, _PROBE_CODECDUR_CMD(items[idx].filePath), 3000)
+      .trim().split('\n');
     const _codec = (_probe[0] || '').trim();
     const _realDur = parseFloat((_probe[1] || '0').trim());
     if (_realDur > 0 && ip > _realDur - 30) {
-      console.log('[PlayoutEngine] ' + ch.name + ': ip=' + ip + 's exceeds actual ' + _realDur + 's — using 0');
+      console.log('[PlayoutEngine] ' + ch.name + ': ip=' + ip + 's exceeds actual ' + _realDur + 's â€” using 0');
       ip = 0;
     }
     // [RESUME-FIX3] HEVC inpoint-zeroing removed entirely.
@@ -681,7 +713,7 @@ function regeneratePlaylist(ch) {
     const _hlsDir = _presegIdx[it.mediaId] || _presegIdx[it.filePath] || _presegIdx[it._filePath];
     if (_hlsDir) {
       try {
-        const _m3u8 = fs.readFileSync(path.join(_hlsDir, 'index.m3u8'), 'utf8');
+        const _m3u8 = _sc.readManifest(path.join(_hlsDir, 'index.m3u8'));
         // Parse #EXTINF durations so we can skip segments to honor inpoint
         const _lines = _m3u8.split('\n').map(l => l.trim());
         const _tsList = [];  // [{file, duration}]
@@ -716,13 +748,22 @@ function regeneratePlaylist(ch) {
         continue;
       } catch (e) {}
     }
-    // Fallback: source file (no preseg) — needs GPU encode
+    // Fallback: source file (no preseg) â€” needs GPU encode
     _allPreseg = false;
     _presegMisses++;
     out.push("file '" + it.filePath.replace(/'/g, "'\\''") + "'");
     if (it.inpoint > 0) out.push('inpoint ' + it.inpoint);
   }
   fs.writeFileSync(file, out.join('\n')+'\n');
+  // Warm the probe cache for the next few files in the background so the
+  // synchronous probe at the next episode change is a cache hit.
+  try {
+    for (const _wi of ord.slice(0, 6)) {
+      if (!_wi || !_wi.filePath) continue;
+      _sc.warmProbe('streams', _wi.filePath, _PROBE_STREAMS_CMD(_wi.filePath), 15000);
+      _sc.warmProbe('codecdur', _wi.filePath, _PROBE_CODECDUR_CMD(_wi.filePath), 15000);
+    }
+  } catch (_) {}
   console.log('[PlayoutEngine] ' + ch.name + ': preseg ' + _presegHits + '/' + ord.length + ' items (allPreseg=' + _allPreseg + ')');
 
   ord[0]._effectiveDuration=Math.max(1,ord[0].duration-(ord[0].inpoint||0));
@@ -733,16 +774,21 @@ function regeneratePlaylist(ch) {
   return items;
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // STREAM MANAGEMENT
-// ──────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function startChannelStream(ch) {
   if (ch.liveStreamId) return null; // live IPTV handled by streamforge.js
 
   // Aliveness check: if existing stream is still running, reuse it
   const existing = streams.get(ch.id);
-  if (existing && existing.proc && existing.proc.pid) {
+  // Per-episode streams are briefly between ffmpegs at each episode change,
+  // so ask the stream itself rather than probing a pid.
+  if (existing && existing.perEpisode) {
+    if (!existing.stopped) return existing;
+    streams.delete(ch.id);
+  } else if (existing && existing.proc && existing.proc.pid) {
     try {
       process.kill(existing.proc.pid, 0); // signal 0 = liveness probe
       return existing;
@@ -750,20 +796,28 @@ function startChannelStream(ch) {
   }
 
   // Orphan cleanup: kill any zombie ffmpegs still writing to this channel's hls dir
-  try {
-    execSync(`pkill -9 -f "/var/lib/orion/sf/hls/${ch.id}/" 2>/dev/null || true`, { timeout: 1000 });
-  } catch {}
+  // [RESTART-SURVIVE] an ffmpeg left by the previous Orion process is adopted below if it is
+  // exactly what we would launch now; otherwise it is killed there. Do not pkill it here.
+  let _orph = null;
+  try { _orph = _RS.takeOrphan(ch.id); } catch (_) {}
+  if (!_orph) {
+    try {
+      execSync(`pkill -9 -f "/var/lib/orion/sf/hls/${ch.id}/" 2>/dev/null || true`, { timeout: 1000 });
+    } catch {}
+  }
 
   // Ensure we have a playlist
   if (!playlists.has(ch.id)) regeneratePlaylist(ch);
   const playlist = playlists.get(ch.id);
   if (!playlist || !playlist.items.length) {
-    console.warn(`[PlayoutEngine] Cannot start "${ch.name}" — no playable items`);
+    if (_orph) { _RS.kill(_orph); _orph = null; }
+    console.warn(`[PlayoutEngine] Cannot start "${ch.name}" â€” no playable items`);
     return null;
   }
 
   // [PRESEG-DIRECT] zero-ffmpeg serve when channel is opted-in and fully pre-segmented
   if (ch.presegDirect) {
+    if (_orph) { _RS.kill(_orph); _orph = null; }
     try {
       const _pd = require('./preseg-direct');
       const _vs = _pd.startVirtual({
@@ -773,145 +827,446 @@ function startChannelStream(ch) {
       });
       if (_vs) {
         streams.set(ch.id, _vs);
-        console.log(`[PlayoutEngine] Starting "${ch.name}" [PRESEG-DIRECT zero-ffmpeg] — ${playlist.items.length} items queued`);
+        console.log(`[PlayoutEngine] Starting "${ch.name}" [PRESEG-DIRECT zero-ffmpeg] â€” ${playlist.items.length} items queued`);
         return _vs;
       }
-      console.warn(`[PlayoutEngine] "${ch.name}" presegDirect set but not fully pre-segmented — using ffmpeg`);
+      console.warn(`[PlayoutEngine] "${ch.name}" presegDirect set but not fully pre-segmented â€” using ffmpeg`);
     } catch (e) {
-      console.error(`[PlayoutEngine] preseg-direct error for "${ch.name}": ${e.message} — using ffmpeg`);
+      console.error(`[PlayoutEngine] preseg-direct error for "${ch.name}": ${e.message} â€” using ffmpeg`);
     }
   }
 
   // Prepare HLS directory
   const hlsDir = path.join(HLS_BASE, ch.id);
   try { fs.mkdirSync(hlsDir, { recursive: true }); } catch {}
+  // Keep the HLS media sequence monotonic across a fresh start: a player that sees the sequence
+  // drop back to 0 treats the playlist as reset/stuck (ExoPlayer on the Shield does).
+  let _resumeSeq = 0;
   try {
-    fs.readdirSync(hlsDir)
-      .filter(f => ['ts', 'm3u8', 'm4s'].includes(f.split('.').pop()))
-      .forEach(f => { try { fs.unlinkSync(path.join(hlsDir, f)); } catch {} });
+    const _old = fs.readFileSync(path.join(hlsDir, 'index.m3u8'), 'utf8');
+    const _m = _old.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/);
+    const _n = (_old.match(/#EXTINF/g) || []).length;
+    if (_m) _resumeSeq = Number(_m[1]) + _n + 1;
   } catch {}
+  const _wipeHlsDir = () => {
+    try {
+      fs.readdirSync(hlsDir)
+        .filter(f => ['ts', 'm3u8', 'm4s'].includes(f.split('.').pop()))
+        .forEach(f => { try { fs.unlinkSync(path.join(hlsDir, f)); } catch {} });
+    } catch {}
+  };
+  if (!_orph) _wipeHlsDir();   // an adoptable ffmpeg is still writing here; wiped below if adoption fails
 
+  // [PER-EPISODE] One ffmpeg per playlist item, each appending to the same
+  // HLS playlist. The old single `-f concat` ffmpeg needed every file to
+  // share codec, resolution, frame rate and audio layout. Most channels mix
+  // HEVC/H.264, 8/10-bit and 24/25/30 fps, so the decoder broke on the first
+  // mismatched episode ("Invalid NAL unit size") and -re then stalled waiting
+  // for a timestamp hours ahead. Stream-copy broke even on uniform lists
+  // (Doc Martin's video stopped advancing after ~4h). Every episode is now
+  // transcoded to one fixed output format, so nothing changes shape between
+  // episodes, and a bad file only costs that one episode.
   const _gpuId = _gpuForChannel(ch.id);
-  let _firstFile = null;
-  try { const fc = fs.readFileSync(playlist.file, 'utf8'); const m = fc.match(/^file '(.+)'$/m); _firstFile = m && m[1]; } catch {}
-  const _codec = _firstFile ? _detectCodecSync(_firstFile) : 'unknown';
-  // [LOCKSTEP-PRESEG-H264] Stream-copy when: all items pre-segmented OR source is h264 (TS-compatible, no GPU needed)
-  const _useCopyMode = (playlist.useCopyMode === true) || (_codec === 'h264');
-  const _useHwaccel = !_useCopyMode && ['hevc','mpeg2video','mpeg4','vc1','vp8','unknown'].includes(_codec);
-  const W = deps.outputWidth;
-  const H = deps.outputHeight;
-  const args = _useCopyMode ? [
-    '-hide_banner', '-loglevel', 'warning',
-    '-fflags', '+genpts+discardcorrupt',
-    '-err_detect', 'ignore_err',
-    '-re',
-    '-f', 'concat', '-safe', '0',
-    '-i', playlist.file,
-    '-map', '0:v:0?', '-map', '0:a:0?',
-    '-c', 'copy',
-    '-avoid_negative_ts', 'make_zero',
-    '-f', 'hls',
-    '-hls_time', '1',
-    '-hls_list_size', '30',
-    '-hls_flags', 'delete_segments+append_list+independent_segments+omit_endlist',
-    '-hls_segment_type', 'mpegts',
-    '-hls_allow_cache', '0',
-    '-flush_packets', '1',
-    '-hls_segment_filename', path.join(hlsDir, 'seg%05d.ts'),
-    path.join(hlsDir, 'index.m3u8'),
-  ] : [
-    '-hide_banner', '-loglevel', 'warning',
-    '-threads', '2',  // [PATCHED cpufix] cap per-process threads
-    '-fflags', '+genpts+discardcorrupt',
-    '-err_detect', 'ignore_err',
-    // GPU decode; frames auto-download for CPU filter
-    ...(_useHwaccel ? ['-hwaccel', 'cuda', '-hwaccel_device', String(_gpuId), '-hwaccel_output_format', 'cuda'] : []),
-    '-re',                        // read input at native frame rate
-    '-f', 'concat', '-safe', '0', // concat demuxer accepts any path
-    '-i', playlist.file,
-    '-map', '0:v:0?',
-    '-map', '0:a:0?', '-af', 'aresample=async=1000',
-    '-vf', _useHwaccel ? `scale_cuda='min(${W},iw)':'min(${H},ih)':force_original_aspect_ratio=decrease:format=yuv420p` : `scale='min(${W},iw)':'min(${H},ih)':force_original_aspect_ratio=decrease,format=yuv420p`,
-    '-vcodec', 'h264_nvenc', '-gpu', String(_gpuId),
-    '-preset', 'p1', '-rc:v', 'vbr', '-cq:v', '23',
-    '-b:v', '4M', '-maxrate:v', '8M', '-bufsize:v', '8M',
-    '-g', '30', '-keyint_min', '30', '-sc_threshold', '0',
-    '-force_key_frames', 'expr:gte(t,n_forced*1)',
-    '-acodec', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000',
-    '-avoid_negative_ts', 'make_zero',
-    '-f', 'hls',
-    '-hls_time', '1',
-    '-hls_list_size', '30',
-    '-hls_flags', 'delete_segments+append_list+independent_segments+omit_endlist',
-    '-hls_segment_type', 'mpegts',
-    '-hls_allow_cache', '0',
-    '-flush_packets', '1',
-    '-hls_segment_filename', path.join(hlsDir, 'seg%05d.ts'),
-    path.join(hlsDir, 'index.m3u8'),
-  ];
+  const stream = {
+    channelId: ch.id, startedAt: Date.now(), restarts: 0, gpuId: _gpuId,
+    perEpisode: true, stopped: false, child: null, lastPid: null,
+    playlist, idx: 0, item: null, itemStartedAt: 0, itemSeek: 0, itemDuration: 0,
+    tsOffset: 0, failStreak: 0, hlsDir, watchdog: null,
+  };
 
-  console.log(`[PlayoutEngine] Starting "${ch.name}" ${_useCopyMode ? '[STREAM-COPY no GPU]' : `on GPU ${_gpuId} [${_codec}/${_useHwaccel ? "nvdec" : "cpu"}]`} — ${playlist.items.length} items queued`);
-  const proc = spawn(deps.ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-  const stream = { proc, startedAt: Date.now(), channelId: ch.id, restarts: 0, gpuId: _gpuId };
+  // Stable stand-in for the ffmpeg process. streamforge.js keeps stream.proc
+  // and treats its 'exit' as "channel stopped", so it has to outlive each
+  // episode's ffmpeg and only exit when the channel itself is stopped.
+  const facade = new EventEmitter();
+  Object.defineProperty(facade, 'pid', { get: () => stream.child ? stream.child.pid : stream.lastPid });
+  facade.killed = false;
+  facade.exitCode = null;
+  facade.signalCode = null;
+  facade.kill = () => { stopStream(); return true; };
+  stream.proc = facade;
+
+  function stopStream() {
+    if (stream.stopped) return;
+    stream.stopped = true;
+    clearInterval(stream.watchdog);
+    const child = stream.child;
+    if (child) {
+      try { child.kill('SIGTERM'); } catch {}
+      setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 3000);
+    }
+    if (streams.get(ch.id) === stream) streams.delete(ch.id);
+    // [PATCHED] Release GPU slot
+    if (typeof stream.gpuId === 'number' && _playoutGpuLoad[stream.gpuId] > 0) _playoutGpuLoad[stream.gpuId]--;
+    console.log(`[PlayoutEngine] "${ch.name}" stopped uptime=${Math.round((Date.now() - stream.startedAt) / 1000)}s`);
+    facade.killed = true;
+    facade.exitCode = 0;
+    facade.emit('exit', 0, null);
+  }
+  stream.stop = stopStream;
+
+  function probe(filePath) {
+    const out = _sc.probeSync('streams', filePath, _PROBE_STREAMS_CMD(filePath), 10000);
+    const j = JSON.parse(out);
+    const all = j.streams || [];
+    const v = all.find(s => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
+    // English only. Multi-language files often list a dub first (e.g. French
+    // before English), so pick the English track rather than the first one.
+    const auds = all.filter(s => s.codec_type === 'audio');
+    const lang = s => String((s.tags && s.tags.language) || '').toLowerCase();
+    const isEng = s => ['eng', 'en', 'english'].includes(lang(s));
+    const a = auds.find(isEng) || auds[0];
+    // Every track tagged with a real non-English language: nothing to play.
+    // Untagged/undetermined tracks are given the benefit of the doubt.
+    const foreignOnly = auds.length > 0 && auds.every(s => lang(s) && !isEng(s) && !['und', 'unk', 'mis', 'zxx'].includes(lang(s)));
+    return {
+      v, a, foreignOnly, langs: auds.map(lang).join(','),
+      duration: parseFloat((j.format && j.format.duration) || '0') || 0,
+    };
+  }
+
+  function buildArgs(filePath, info, seek) {
+    const W = ch.output720 === true ? 1280 : deps.outputWidth;   // [720-PILOT] per-channel output size
+    const H = ch.output720 === true ? 720 : deps.outputHeight;
+    const v = info.v;
+    // Decode on the CPU, encode on NVENC. NVDEC segfaults on HEVC in this
+    // ffmpeg build (both with and without -hwaccel_output_format cuda) and
+    // cannot do H.264 High 10, and the 48-core host has plenty of headroom.
+    // Give 4K sources more decoder threads so they keep up in real time.
+    const threads = (v.height || 0) > 1100 ? '8' : '4';
+    const interlaced = ['tt', 'bb', 'tb', 'bt'].includes(v.field_order);
+    const vf = [
+      interlaced ? 'bwdif=mode=send_frame:deint=interlaced' : null,
+      `scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
+      `pad=${W}:${H}:-1:-1`,
+      'setsar=1', 'fps=30000/1001', 'format=yuv420p',
+    ].filter(Boolean).join(',');
+    return [
+      '-hide_banner', '-loglevel', 'warning',
+      '-threads', threads,  // [PATCHED cpufix] cap per-process threads
+      '-fflags', '+genpts+discardcorrupt',
+      '-err_detect', 'ignore_err',
+      '-re',
+      ...(seek > 0 ? ['-ss', String(seek)] : []),
+      '-i', filePath,
+      // Files with no audio get silence, so every episode has the same streams.
+      ...(info.a ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
+      '-map', '0:' + v.index,
+      '-map', info.a ? '0:' + info.a.index : '1:a:0',
+      ...(info.a ? [] : ['-shortest']),
+      '-vf', vf,
+      '-af', 'aresample=async=1:first_pts=0',
+      '-c:v', 'h264_nvenc', '-gpu', String(stream.gpuId),
+      '-preset', 'p1', '-profile:v', 'high', '-rc:v', 'vbr', '-cq:v', '23',
+      '-b:v', '4M', '-maxrate:v', '8M', '-bufsize:v', '8M',
+      '-g', '30', '-keyint_min', '30', '-sc_threshold', '0', '-forced-idr', '1',
+      '-force_key_frames', 'expr:gte(t,n_forced*1)',
+      '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000',
+      // Keep timestamps rising across episodes instead of restarting at 0.
+      '-output_ts_offset', stream.tsOffset.toFixed(3),
+      '-f', 'hls',
+      '-hls_time', '1',
+      '-hls_list_size', '30',
+      ...(!stream._appendedOnce && _resumeSeq > 0 ? ['-start_number', String(_resumeSeq)] : []),
+      '-hls_flags', 'delete_segments+append_list+independent_segments+omit_endlist+program_date_time' + ((stream._appendedOnce || _resumeSeq > 0) ? '+discont_start' : ''),
+      '-hls_segment_type', 'mpegts',
+      '-hls_allow_cache', '0',
+      '-flush_packets', '1',
+      '-hls_segment_filename', path.join(hlsDir, 'seg%05d.ts'),
+      path.join(hlsDir, 'index.m3u8'),
+    ];
+  }
+
+  // A rendition built by preseg-service in this engine's output format
+  // (854x480 29.97 H.264, 1 s keyframes, English AAC stereo) is copied into
+  // the channel as-is: no decode, no NVENC session, almost no CPU. Anything
+  // else (no rendition, older format, a copy that fails) is transcoded live.
+  function presegRendition(item) {
+    if (item._noPreseg) return null;
+    try {
+      let rec;
+      if (ch.output720 === true) {
+        // [720-PILOT] separate store; never mix 480p renditions into a 720p channel
+        rec = _get720Db()[item.filePath];
+        if (!rec || rec.fmt !== 'channel-720p-v1' || !rec.hlsDir) return null;
+      } else {
+        rec = require('./preseg-direct').getDb().get(item.filePath);
+        if (!rec || rec.fmt !== 'channel-480p-v1' || !rec.hlsDir) return null;
+      }
+      const manifest = path.join(rec.hlsDir, 'index.m3u8');
+      const text = _sc.readManifest(manifest);
+      if (!text.includes('#EXT-X-ENDLIST')) return null;
+      let duration = 0;
+      for (const m of text.matchAll(/#EXTINF:([0-9.]+)/g)) duration += parseFloat(m[1]);
+      return duration > 0 ? { manifest, duration } : null;
+    } catch { return null; }
+  }
+
+  function buildCopyArgs(manifest, seek) {
+    return [
+      '-hide_banner', '-loglevel', 'warning',
+      '-re',
+      ...(seek > 0 ? ['-ss', String(seek)] : []),
+      '-i', manifest,
+      '-map', '0:v:0', '-map', '0:a:0',
+      '-c', 'copy',
+      '-output_ts_offset', stream.tsOffset.toFixed(3),
+      '-f', 'hls',
+      '-hls_time', '1',
+      '-hls_list_size', '30',
+      ...(!stream._appendedOnce && _resumeSeq > 0 ? ['-start_number', String(_resumeSeq)] : []),
+      '-hls_flags', 'delete_segments+append_list+independent_segments+omit_endlist+program_date_time' + ((stream._appendedOnce || _resumeSeq > 0) ? '+discont_start' : ''),
+      '-hls_segment_type', 'mpegts',
+      '-hls_allow_cache', '0',
+      '-flush_packets', '1',
+      '-hls_segment_filename', path.join(hlsDir, 'seg%05d.ts'),
+      path.join(hlsDir, 'index.m3u8'),
+    ];
+  }
+
+  function attachStderr(child) {
+    let buf = '';
+    child.stderr.on('data', d => {
+      const line = d.toString();
+      buf += line;
+      if (buf.length > 10000) buf = buf.slice(-5000);
+      child._tail = buf;
+      for (const part of line.split('\n')) {
+        // A corrupt source can produce hundreds of decode errors a second.
+        // Logging each one blocked the event loop badly enough that static
+        // files took 38s to serve while the CPU sat idle. Cap it: 20 lines
+        // per channel per minute, then a single summary until it settles.
+        // _logBudgetAt, not _logBudget: a spent budget of 0 is falsy and was
+        // refilling the budget on every line, so nothing was ever suppressed.
+        if (stream._logBudgetAt === undefined || Date.now() > stream._logBudgetAt + 60000) {
+          if (stream._logSuppressed) {
+            console.warn('[PlayoutEngine/' + ch.name + '] suppressed ' +
+              stream._logSuppressed + ' further error lines');
+          }
+          stream._logBudget = 20;
+          stream._logBudgetAt = Date.now();
+          stream._logSuppressed = 0;
+        }
+
+        if (part.match(/error|invalid|no such|failed|cannot/i)) {
+          if (stream._logBudget <= 0) { stream._logSuppressed++; continue; }
+          stream._logBudget--;
+          console.error(`[PlayoutEngine/${ch.name}] ${part.trim().slice(0, 250)}`);
+        }
+      }
+    });
+  }
+
+  function advance(failed) {
+    if (stream.stopped) return;
+    stream.failStreak = failed ? stream.failStreak + 1 : 0;
+    stream.idx++;
+    if (stream.idx >= stream.playlist.items.length) {
+      // End of the cached playlist â€” rebuild it from the current schedule.
+      const fresh = (deps.getChannels() || []).find(c => c.id === ch.id);
+      if (!fresh || fresh.active === false) return stopStream();
+      try { regeneratePlaylist(fresh); } catch (e) { console.error(`[PlayoutEngine] "${ch.name}" playlist rebuild failed: ${e.message}`); }
+      const next = playlists.get(ch.id);
+      if (!next || !next.items.length) { console.warn(`[PlayoutEngine] "${ch.name}" has no playable items â€” stopping`); return stopStream(); }
+      stream.playlist = next;
+      stream.idx = 0;
+    }
+    // Several failures in a row (missing mount, bad batch of files): back off
+    // instead of spinning through the whole playlist.
+    const delay = stream.failStreak >= 5 ? 30000 : (failed ? 1000 : 0);
+    if (stream.failStreak === 5) console.warn(`[PlayoutEngine] "${ch.name}" ${stream.failStreak} episodes failed in a row â€” retrying every 30s`);
+    setTimeout(playCurrent, delay);
+  }
+
+  function playCurrent() {
+    if (stream.stopped) return;
+    const item = stream.playlist.items[stream.idx];
+    let info = null;
+    try {
+      if (!item || !item.filePath || !fs.existsSync(item.filePath)) throw new Error('file missing');
+      info = probe(item.filePath);
+      if (!info.v) throw new Error('no video stream');
+      if (info.foreignOnly) throw new Error('no English audio (' + info.langs + ')');
+    } catch (e) {
+      console.error(`[PlayoutEngine] "${ch.name}" skipping "${(item && item.filePath) || '?'}": ${e.message}`);
+      return advance(true);
+    }
+    // Probe the next few episodes in the background so the synchronous probe
+    // at the next episode change is a cache hit instead of a 200-500 ms stall.
+    try {
+      for (let k = 1; k <= 3; k++) {
+        const nx = stream.playlist.items[stream.idx + k];
+        if (nx && nx.filePath) _sc.warmProbe('streams', nx.filePath, _PROBE_STREAMS_CMD(nx.filePath), 15000);
+      }
+    } catch (_) {}
+    const pre = presegRendition(item);
+    const duration = pre ? pre.duration : info.duration;
+    let seek = item.inpoint || 0;
+    if (duration > 0 && seek > duration - 30) seek = 0;
+
+    const args = pre ? buildCopyArgs(pre.manifest, seek) : buildArgs(item.filePath, info, seek);
+    stream._appendedOnce = true; // [PHASE2] next episode appends a DISCONTINUITY at the seam
+    const child = spawn(deps.ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    stream.child = child;
+    stream.lastPid = child.pid;
+    stream.item = item;
+    stream.itemFromPreseg = !!pre;
+    stream.itemStartedAt = Date.now();
+    stream.itemSeek = seek;
+    stream.itemDuration = duration || item.duration;
+    // [PHASE0-OBSERVE] a live transcode (not a preseg stream-copy) uses NVENC
+    stream._encToken = (!pre && deps.playbackCoordinator)
+      ? deps.playbackCoordinator.noteEncoderStart('playout:' + ch.name) : null;
+    attachStderr(child);
+    console.log(`[PlayoutEngine] "${ch.name}" [${stream.idx + 1}/${stream.playlist.items.length}] ${path.basename(item.filePath)}` +
+      `${seek ? ' @' + seek + 's' : ''} ${pre ? '[preseg copy]' : '[' + info.v.codec_name + '/' + info.v.pix_fmt + ']'}`);
+
+    wireChild(child, item);
+  }
+
+  // Exit/error handling for the current episode's ffmpeg. Shared by a child we spawned and
+  // one adopted from the previous Orion process ([RESTART-SURVIVE]).
+  function wireChild(child, item) {
+    child.on('error', e => console.error(`[PlayoutEngine] "${ch.name}" ffmpeg spawn error: ${e.message}`));
+    child.on('exit', (code, signal) => {
+      if (stream.child !== child) return;
+      stream.child = null;
+      if (stream._encToken && deps.playbackCoordinator) { deps.playbackCoordinator.noteEncoderEnd(stream._encToken); stream._encToken = null; } // [PHASE0-OBSERVE]
+      if (stream.stopped) return;
+      const ran = (Date.now() - stream.itemStartedAt) / 1000;
+      const expected = Math.max(0, stream.itemDuration - stream.itemSeek);
+      // A clean exit wrote the whole remaining file; otherwise use how long it
+      // ran (with -re that tracks what it wrote, and it never moves backwards).
+      stream.tsOffset += (code === 0 ? expected : ran);
+      const failed = code !== 0 || ran < 3;
+      if (failed) {
+        const tail = (child._tail || '').trim().split('\n').slice(-3).join(' | ').slice(0, 400);
+        console.error(`[PlayoutEngine] "${ch.name}" episode failed code=${code} signal=${signal} after ${Math.round(ran)}s: ${path.basename(item.filePath)}${tail ? ' â€” ' + tail : ''}`);
+      }
+      if (failed && stream.itemFromPreseg) {
+        // Bad rendition: play the rest of this episode from the source instead.
+        item._noPreseg = true;
+        item.inpoint = stream.itemSeek + ran;
+        return setTimeout(playCurrent, 500);
+      }
+      advance(failed);
+    });
+  }
+
+  // Segment watchdog: StuckGuard in streamforge.js skips engine streams, so
+  // a hung episode is caught here. Kill it and move on to the next one.
+  stream.watchdog = setInterval(() => {
+    const child = stream.child;
+    if (!child || Date.now() - stream.itemStartedAt < 90000) return;
+    let newest = 0;
+    try {
+      for (const f of fs.readdirSync(hlsDir)) {
+        if (!f.endsWith('.ts')) continue;
+        try { newest = Math.max(newest, fs.statSync(path.join(hlsDir, f)).mtimeMs); } catch {}
+      }
+    } catch {}
+    if (Date.now() - newest > 60000) {
+      console.warn(`[PlayoutEngine] "${ch.name}" no new segment for ${Math.round((Date.now() - newest) / 1000)}s â€” skipping ${path.basename((stream.item && stream.item.filePath) || '?')}`);
+      try { child.kill('SIGKILL'); } catch {}
+    }
+  }, 30000);
+
+  console.log(`[PlayoutEngine] Starting "${ch.name}" [per-episode, GPU ${_gpuId}] â€” ${playlist.items.length} items queued`);
   // [PATCHED] Reserve GPU slot for load balancer
   _playoutGpuLoad[_gpuId] = (_playoutGpuLoad[_gpuId] || 0) + 1;
   streams.set(ch.id, stream);
 
-  // Capture stderr for diagnostics; only log lines that look like errors
-  let buf = '';
-  proc.stderr.on('data', d => {
-    const line = d.toString();
-    buf += line;
-    if (buf.length > 10000) buf = buf.slice(-5000);
-    for (const part of line.split('\n')) {
-      // A corrupt source can produce hundreds of decode errors a second.
-      // Logging each one blocked the event loop badly enough that static
-      // files took 38s to serve while the CPU sat idle. Cap it: 20 lines
-      // per channel per minute, then a single summary until it settles.
-      if (!stream._logBudget || Date.now() > stream._logBudgetAt + 60000) {
-        if (stream._logSuppressed) {
-          console.warn('[PlayoutEngine/' + ch.name + '] suppressed ' +
-            stream._logSuppressed + ' further error lines');
+  // [RESTART-SURVIVE] Continue an ffmpeg that outlived the previous Orion process, but only if
+  // it is exactly the process this engine would launch for one of its items. Otherwise it is
+  // killed and the channel starts from scratch as before.
+  let _adoptWhy = 'no playlist item uses its input';
+  function tryAdopt(o) {
+    const a = o.args;
+    const input = _RS.argVal(a, '-i');
+    if (!input) return false;
+    const seek = parseFloat(_RS.argVal(a, '-ss') || '0') || 0;
+    const tsOff = parseFloat(_RS.argVal(a, '-output_ts_offset') || '0');
+    if (!isFinite(tsOff)) return false;
+    const items = stream.playlist.items;
+    const manifestOf = (it) => {
+      try {
+        const rec = ch.output720 === true ? _get720Db()[it.filePath] : require('./preseg-direct').getDb().get(it.filePath);
+        return rec && rec.hlsDir ? path.join(rec.hlsDir, 'index.m3u8') : null;
+      } catch { return null; }
+    };
+    // Prefer the item at the head of the (wall-clock anchored) playlist, then search the rest.
+    const order = [];
+    for (let i = 0; i < Math.min(5, items.length); i++) order.push(i);
+    for (let i = 5; i < items.length; i++) order.push(i);
+    // 1) the item in the current playlist that uses this input
+    let hit = -1, isCopy = false;
+    for (const i of order) {
+      const it = items[i];
+      if (!it || !it.filePath) continue;
+      if (manifestOf(it) === input) { hit = i; isCopy = true; break; }
+      if (it.filePath === input) { hit = i; isCopy = false; break; }
+    }
+    // 2) The schedule has moved on or the list was rebuilt without it: recover the source file
+    //    from the input itself. The adopted episode finishes, then play continues from the head
+    //    of the current playlist (idx -1 -> 0).
+    let filePath = hit >= 0 ? items[hit].filePath : null;
+    if (!filePath) {
+      try {
+        const db = ch.output720 === true ? _get720Db() : require('./preseg-direct').getDb();
+        const ents = typeof db.entries === 'function' ? db.entries() : Object.entries(db);
+        for (const [k, rec] of ents) {
+          if (rec && rec.hlsDir && path.join(rec.hlsDir, 'index.m3u8') === input) { filePath = k; isCopy = true; break; }
         }
-        stream._logBudget = 20;
-        stream._logBudgetAt = Date.now();
-        stream._logSuppressed = 0;
-      }
-
-      if (part.match(/error|invalid|no such|failed|cannot/i)) {
-        if (stream._logBudget <= 0) { stream._logSuppressed++; continue; }
-        stream._logBudget--;
-        console.error(`[PlayoutEngine/${ch.name}] ${part.trim().slice(0, 250)}`);
-      }
+      } catch (_) {}
+      if (!filePath && !/\.m3u8$/i.test(input) && fs.existsSync(input)) { filePath = input; isCopy = false; }
+      if (!filePath) { _adoptWhy = 'input is not a known rendition or file'; return false; }
     }
-  });
-
-  proc.on('exit', (code, signal) => {
-    const uptime = Date.now() - stream.startedAt;
-    console.log(`[PlayoutEngine] "${ch.name}" exited code=${code} signal=${signal} uptime=${Math.round(uptime/1000)}s gpu=${stream.gpuId}`);
-    streams.delete(ch.id);
-    // [PATCHED] Release GPU slot
-    if (typeof stream.gpuId === 'number' && _playoutGpuLoad[stream.gpuId] > 0) _playoutGpuLoad[stream.gpuId]--;
-
-    // Backoff: if it crashed within 5 seconds, wait longer; otherwise short delay
-    let delay;
-    if (uptime < 5000) {
-      stream.restarts++;
-      delay = Math.min(2000 * Math.pow(3, Math.min(stream.restarts, 5)), 300000);
-      // Quick crashes — regenerate playlist in case content changed
-      try { regeneratePlaylist(ch); } catch {}
+    let pre = null, info = null, expectArgs, duration;
+    if (isCopy) {
+      let text;
+      try { text = _sc.readManifest(input); } catch { _adoptWhy = 'manifest unreadable'; return false; }
+      if (!text.includes('#EXT-X-ENDLIST')) { _adoptWhy = 'manifest incomplete'; return false; }
+      duration = 0;
+      for (const m of text.matchAll(/#EXTINF:([0-9.]+)/g)) duration += parseFloat(m[1]);
+      pre = { manifest: input, duration };
+      expectArgs = buildCopyArgs(input, 0);
     } else {
-      stream.restarts = 0;
-      delay = 2000;
-      // Natural end of playlist — extend it
-      try { regeneratePlaylist(ch); } catch {}
+      try { info = probe(filePath); } catch { _adoptWhy = 'probe failed'; return false; }
+      if (!info.v) { _adoptWhy = 'no video stream'; return false; }
+      duration = info.duration;
+      expectArgs = buildArgs(filePath, info, 0);
     }
-    setTimeout(() => {
-      // Re-fetch fresh channel state in case config changed
-      const stillCh = (deps.getChannels() || []).find(c => c.id === ch.id);
-      if (stillCh && !streams.has(ch.id)) startChannelStream(stillCh);
-    }, delay);
-  });
+    if (JSON.stringify(_RS.normArgs(expectArgs)) !== JSON.stringify(_RS.normArgs(a))) { _adoptWhy = 'arguments differ: ' + _RS.diffArgs(expectArgs, a); return false; }
+    if (!(duration > 0)) { _adoptWhy = 'unknown duration'; return false; }
+    const it = hit >= 0 ? items[hit] : { filePath, title: path.basename(filePath), duration, synthetic: true };
+    stream.idx = hit;               // -1 when the item is not in the playlist: advance() moves to 0
+    stream.item = it;
+    stream.itemFromPreseg = !!pre;
+    stream.itemStartedAt = o.startMs;
+    stream.itemSeek = seek;
+    stream.itemDuration = duration;
+    stream.tsOffset = tsOff;
+    stream._appendedOnce = true;
+    const stub = _RS.stub(o, () => {
+      const ran = (Date.now() - stream.itemStartedAt) / 1000;
+      return ran >= Math.max(0, stream.itemDuration - stream.itemSeek) - 3 ? 0 : 1;
+    });
+    stream.child = stub;
+    stream.lastPid = o.pid;
+    wireChild(stub, it);
+    console.log(`[PlayoutEngine] "${ch.name}" ADOPTED running ffmpeg pid=${o.pid} [${hit >= 0 ? (hit + 1) : 'off-list'}/${items.length}] ${path.basename(filePath)} @${seek}s ` +
+      `${pre ? '[preseg copy]' : '[transcode]'} age=${Math.round((Date.now() - o.startMs) / 1000)}s`);
+    return true;
+  }
+  let _adopted = false;
+  if (_orph) {
+    try { _adopted = tryAdopt(_orph); } catch (e) { console.error(`[PlayoutEngine] "${ch.name}" adopt failed: ${e.message}`); }
+    if (!_adopted) {
+      console.log(`[PlayoutEngine] "${ch.name}" running ffmpeg pid=${_orph.pid} not adoptable (${_adoptWhy}) - restarting channel`);
+      _RS.kill(_orph);
+      _wipeHlsDir();
+    }
+  }
+  if (!_adopted) playCurrent();
 
   return stream;
 }
@@ -919,14 +1274,15 @@ function startChannelStream(ch) {
 function stopChannelStream(channelId) {
   const stream = streams.get(channelId);
   if (stream) {
-    try { stream.proc.kill('SIGTERM'); } catch {}
+    if (stream.stop) stream.stop();
+    else try { stream.proc.kill('SIGTERM'); } catch {}
     streams.delete(channelId);
   }
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// QUERIES (fast — read from cache, NEVER computes)
-// ──────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// QUERIES (fast â€” read from cache, NEVER computes)
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function getNowPlaying(channelId) {
   if (!deps) return null;
@@ -952,6 +1308,31 @@ function getNowPlaying(channelId) {
   const stream = streams.get(channelId);
   const playlist = playlists.get(channelId);
   if (!stream || !playlist) return null;
+
+  const mediaFor = item => deps.getMediaById(item.mediaId) || {
+    id: item.mediaId,
+    title: item.title,
+    path: item.filePath,
+    duration: item.duration,
+    thumb: item.thumb,
+    season: item.season,
+    episode: item.episode,
+    seriesTitle: item.seriesTitle,
+    summary: item.summary,
+  };
+
+  // Per-episode streams know exactly which episode is on and where it began.
+  if (stream.perEpisode) {
+    if (!stream.item) return null;
+    const startTime = stream.itemStartedAt - stream.itemSeek * 1000;
+    return {
+      item: mediaFor(stream.item),
+      offsetSeconds: Math.floor((Date.now() - startTime) / 1000),
+      startTime,
+      endTime: startTime + stream.itemDuration * 1000,
+      isLive: false,
+    };
+  }
 
   // Compute current position by elapsed time since stream start
   const elapsedMs = Date.now() - stream.startedAt;
@@ -988,22 +1369,30 @@ function getSchedule(ch, fromMs, toMs) {
   if (!deps) return [];
   if (ch.liveStreamId) {
     const s = deps.getSfStream(ch.liveStreamId);
-    return [{ start: fromMs, end: toMs, title: s ? `🔴 ${s.name}` : '🔴 Live', isLive: true }];
+    return [{ start: fromMs, end: toMs, title: s?.name || ch.name, isLive: true }];
   }
   const playlist = playlists.get(ch.id);
   if (!playlist) return [];
   const stream = streams.get(ch.id);
-  const anchor = stream ? stream.startedAt : Date.now();
+  let anchor = stream ? stream.startedAt : Date.now();
+  let items = playlist.items;
+  // Per-episode streams: start from the episode actually on air, using its
+  // real length, then the rest of the playlist it is working through.
+  if (stream && stream.perEpisode && stream.item) {
+    anchor = stream.itemStartedAt - stream.itemSeek * 1000;
+    items = [Object.assign({}, stream.item, { duration: stream.itemDuration })]
+      .concat(stream.playlist.items.slice(stream.idx + 1));
+  }
 
   const programs = [];
   let cursor = anchor;
-  for (const item of playlist.items) {
+  for (const item of items) {
     const durMs = item.duration * 1000;
     const start = cursor;
     const end = cursor + durMs;
     if (end > fromMs && start < toMs) {
       const titleStr = item.seriesTitle && item.season != null
-        ? `${item.seriesTitle} S${String(item.season).padStart(2, '0')}E${String(item.episode || 0).padStart(2, '0')}${item.title && item.title !== item.seriesTitle ? ' — ' + item.title : ''}`
+        ? `${item.seriesTitle} S${String(item.season).padStart(2, '0')}E${String(item.episode || 0).padStart(2, '0')}${item.title && item.title !== item.seriesTitle ? ' â€” ' + item.title : ''}`
         : item.title;
       programs.push({
         start, end,
@@ -1021,9 +1410,9 @@ function getSchedule(ch, fromMs, toMs) {
   return programs;
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // EXPORTS
-// ──────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 module.exports = {
   init,

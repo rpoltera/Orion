@@ -10,7 +10,9 @@
 const express = require('express');
 const path    = require('path');
 const fs      = require('fs');
+const { createHash } = require('crypto');
 const { v4: uuidv4 } = require('uuid');
+const { axiosPool } = require('../services/metadata');
 
 const RATING_ORDER = ['G','TV-G','TV-Y','TV-Y7','PG','TV-PG','PG-13','TV-14','R','TV-MA','NC-17','NR','UNRATED'];
 function getRatingRank(r) { const i = RATING_ORDER.indexOf((r||'').toUpperCase().trim()); return i === -1 ? 99 : i; }
@@ -43,8 +45,77 @@ let _groupedShowsCache = null;
 let _groupedShowsDirty = true;
 function invalidateGroupedCache() { _groupedShowsDirty = true; _groupedShowsCache = null; invalidateCache('grouped:'); }
 
-module.exports = function libraryRoutes({ db, io, saveDB, rebuildIndex, OrionDB, _detailCache, _versionsMap, _trailerOverrides, metadataQueue, queueMetadata }) {
+const COVER_KEY = /^[a-f0-9]{64}$/;
+const coverKey = name => createHash('sha256').update(normalizeShowName(name).toLowerCase()).digest('hex');
+
+function coverImageType(bytes) {
+  if (bytes.length < 12) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
+  if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+module.exports = function libraryRoutes({ db, io, saveDB, rebuildIndex, OrionDB, _detailCache, _versionsMap, _trailerOverrides, metadataQueue, queueMetadata, PATHS }) {
   const router = express.Router();
+  const coverDir = path.join(PATHS.IMG_DIR, 'tv-covers');
+  const coverUrl = (key, version) => `/api/library/tvShows/cover/${key}?v=${version}`;
+
+  router.get('/tvShows/cover/:key', async (req, res) => {
+    const { key } = req.params;
+    if (!COVER_KEY.test(key)) return res.sendStatus(404);
+    try {
+      const image = await fs.promises.readFile(path.join(coverDir, key));
+      const type = coverImageType(image);
+      if (!type) return res.sendStatus(404);
+      return res.set('Cache-Control', 'no-cache').set('X-Content-Type-Options', 'nosniff').type(type).send(image);
+    } catch (error) {
+      return res.sendStatus(error.code === 'ENOENT' ? 404 : 500);
+    }
+  });
+
+  router.post('/tvShows/cover', async (req, res) => {
+    const { showName, imageUrl } = req.body || {};
+    if (typeof showName !== 'string' || !showName.trim()) return res.status(400).json({ error: 'Show name is required.' });
+    let source;
+    try { source = new URL(imageUrl); } catch {}
+    if (!source || source.origin !== 'https://m.media-amazon.com' || source.username || source.password ||
+        !source.pathname.startsWith('/images/M/')) {
+      return res.status(400).json({ error: 'Copy the image address of the artwork on IMDb.' });
+    }
+    const key = coverKey(showName);
+    const exists = _groupedShowsCache?.some(show => show.showName === showName)
+      || db.tvShows.some(ep => normalizeShowName(ep.seriesTitle || ep.showName || ep.title) === showName);
+    if (!exists) return res.status(404).json({ error: 'Show not found in the TV library.' });
+
+    let image;
+    try {
+      const response = await axiosPool.get(source.href, {
+        responseType: 'arraybuffer', maxRedirects: 0, maxContentLength: 8 * 1024 * 1024,
+      });
+      image = Buffer.from(response.data);
+    } catch {
+      return res.status(502).json({ error: 'Orion could not download the IMDb image.' });
+    }
+    if (!coverImageType(image)) return res.status(415).json({ error: 'Use a JPEG, PNG, or WebP image.' });
+
+    const target = path.join(coverDir, key);
+    const temporary = target + '.' + uuidv4() + '.tmp';
+    try {
+      await fs.promises.mkdir(coverDir, { recursive: true });
+      await fs.promises.writeFile(temporary, image, { flag: 'wx' });
+      await fs.promises.rename(temporary, target);
+      const { mtimeMs } = await fs.promises.stat(target);
+      invalidateGroupedCache();
+      io.emit('library:updated', { type: 'tvShows' });
+      return res.json({ coverArt: coverUrl(key, mtimeMs) });
+    } catch (error) {
+      console.error('[TV Cover Art]', error.message);
+      return res.status(500).json({ error: 'Orion could not save the cover art.' });
+    } finally {
+      await fs.promises.unlink(temporary).catch(() => {});
+    }
+  });
 
   // ── GET /api/library/tvShows/grouped ─────────────────────────────────────────
   router.get('/tvShows/grouped', (req, res) => {
@@ -218,6 +289,18 @@ module.exports = function libraryRoutes({ db, io, saveDB, rebuildIndex, OrionDB,
         }
       }
       for (const name of fuzzyMerged) delete showMap[name];
+
+      if (fs.existsSync(coverDir)) {
+        const storedCovers = new Set(fs.readdirSync(coverDir));
+        if (storedCovers.size) {
+          for (const show of Object.values(showMap)) {
+            const key = [show.showName, ...(show._altNames || [])].map(coverKey).find(id => storedCovers.has(id));
+            if (!key) continue;
+            const stat = fs.statSync(path.join(coverDir, key), { throwIfNoEntry: false });
+            if (stat?.isFile()) show.coverArt = show.thumbnail = coverUrl(key, stat.mtimeMs);
+          }
+        }
+      }
 
       _groupedShowsCache = Object.values(showMap).sort((a,b) => a.showName.localeCompare(b.showName));
       _groupedShowsDirty = false;

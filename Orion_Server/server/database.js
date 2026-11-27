@@ -40,6 +40,7 @@ function initSQLite(dataDir) {
     db_conn.pragma('cache_size = -32000');    // 32MB page cache
     db_conn.pragma('temp_store = MEMORY');
     db_conn.pragma('mmap_size = 268435456'); // 256MB memory-mapped I/O
+    db_conn.pragma('journal_size_limit = 67108864'); // Claude 2026-11-06: shrink the WAL file back to 64 MB after checkpoints (it had grown to 829 MB)
 
     db_conn.exec(`
       CREATE TABLE IF NOT EXISTS kv_arrays  (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '[]');

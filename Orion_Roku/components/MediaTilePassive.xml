@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MediaTilePassive" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="showContent" />
+    <field id="focusPercent" type="float" />
+  </interface>
+  <children>
+    <Group translation="[0,90]">
+      <Rectangle id="background" width="104" height="150" color="0x24272BFF" />
+      <Poster id="poster" width="104" height="150" loadWidth="240" loadHeight="320" loadDisplayMode="scaleToFit" />
+      <Rectangle id="menuShade" width="104" height="150" color="0x080A0EE8" visible="false" />
+      <Label id="menuTitle" translation="[7,42]" width="90" height="54" font="font:TinySystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="3" wrap="true" visible="false" />
+      <Label id="menuSubtitle" translation="[7,101]" width="90" height="32" font="font:TinySystemFont" color="0xB8C0D0FF" horizAlign="center" vertAlign="center" maxLines="2" wrap="true" visible="false" />
+    </Group>
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/MediaTilePassive.brs" />
+</component>

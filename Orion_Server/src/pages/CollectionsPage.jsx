@@ -1,5 +1,8 @@
+import { seasonalCollectionArtwork } from '../utils/seasonalCollectionArtwork';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../contexts/AppContext';
+import CollectionFolders from '../components/CollectionFolders';
+import { loadCollectionItems } from '../utils/collectionFolders';
 import MediaCard from '../components/MediaCard';
 import { Grid, ChevronLeft, Zap, Plus, Trash2 } from 'lucide-react';
 
@@ -12,6 +15,7 @@ const resolveImg = (url) => {
 };
 
 const TYPE_COLORS = {
+  holiday:        { bg: 'rgba(245,158,11,0.15)', color: '#fbbf24', label: 'Holiday' },
   'manual':       { bg: 'rgba(0,99,229,0.15)',   color: '#4da3ff',  label: 'Manual' },
   'franchise':    { bg: 'rgba(0,99,229,0.15)',   color: '#60a5fa',  label: 'Collection' },
   'auto-genre':   { bg: 'rgba(16,185,129,0.15)', color: '#34d399',  label: 'Genre' },
@@ -26,25 +30,32 @@ export default function CollectionsPage({ onSelect }) {
   const [items, setItems] = useState([]);
   const [loadingItems, setLoadingItems] = useState(false);
   const [running, setRunning] = useState(false);
-  const [filter, setFilter] = useState('All');
+  const [collectionFolder, setCollectionFolder] = useState(null);
 
-  useEffect(() => { fetchCollections(); }, []);
+  useEffect(() => {
+    const requested = sessionStorage.getItem('orion_selected_collection');
+    sessionStorage.removeItem('orion_selected_collection');
+    fetchCollections().then(collections => {
+      const collection = collections.find(item => item.id === requested);
+      if (collection) openCollection(collection);
+    });
+  }, []);
 
   const fetchCollections = async () => {
     try {
-      const res = await fetch(`${BASE}/collections`);
+      const res = await fetch(`${BASE}/collections`, { cache: 'no-store' });
       const data = await res.json();
-      setCollections(data.collections || []);
-    } catch (e) {}
+      const list = data.collections || [];
+      setCollections(list);
+      return list;
+    } catch (e) { return []; }
   };
 
   const openCollection = async (col) => {
     setSelected(col);
     setLoadingItems(true);
     try {
-      const res = await fetch(`${BASE}/collections/${col.id}`);
-      const data = await res.json();
-      setItems(data.items || []);
+      setItems(await loadCollectionItems(BASE, col));
     } catch (e) { setItems([]); }
     finally { setLoadingItems(false); }
   };
@@ -70,18 +81,6 @@ export default function CollectionsPage({ onSelect }) {
       }, 1500);
     } catch (e) { setRunning(false); }
   };
-
-  const types = ['All', 'franchise', 'auto-genre', 'auto-decade', 'manual'];
-  const typeLabels = { 'franchise': '🎬 Collections', 'auto-genre': '🏷 Genre', 'auto-decade': '📅 Decade', 'manual': '📁 Manual', 'All': 'All' };
-  const availableTypes = types.filter(t => t === 'All' || collections.some(c => c.type === t));
-  const filtered = collections
-    .filter(c => filter === 'All' || c.type === filter)
-    .sort((a, b) => {
-      // Franchise collections first
-      if (a.type === 'franchise' && b.type !== 'franchise') return -1;
-      if (b.type === 'franchise' && a.type !== 'franchise') return 1;
-      return (b.mediaIds?.length || 0) - (a.mediaIds?.length || 0);
-    });
 
   // ── Collection detail view ───────────────────────────────────────────────
   if (selected) {
@@ -141,27 +140,13 @@ export default function CollectionsPage({ onSelect }) {
         </div>
       </div>
 
-      {/* Type filter chips */}
-      <div className="filter-bar">
-        {availableTypes.map(t => (
-          <button key={t} className={`filter-chip ${filter === t ? 'active' : ''}`} onClick={() => setFilter(t)}>
-            {t === 'All' ? 'All' : TYPE_COLORS[t]?.label || t}
-          </button>
-        ))}
-      </div>
-
-      {collections.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-state-icon">📚</div>
-          <h3>No collections yet</h3>
-          <p>Click "Build Auto Collections" to automatically generate genre, decade, and rating collections from your library.</p>
-          <button className="btn btn-primary" onClick={runAutoBuilder} disabled={running}><Zap size={16} /> Build Now</button>
-        </div>
-      ) : (
-        <div style={{ padding: '0 48px 48px', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
-          {filtered.map(col => {
+      <div style={{ padding: '0 48px 48px' }}>
+        <CollectionFolders collections={collections} folder={collectionFolder}
+          onFolderChange={folder => { setCollectionFolder(folder); fetchCollections(); }} renderCollections={folderCollections => (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
+          {folderCollections.map(col => {
             const typeStyle = TYPE_COLORS[col.type] || TYPE_COLORS['manual'];
-            const posterUrl = resolveImg(col.thumbnail || col.poster);
+            const posterUrl = seasonalCollectionArtwork(col.id) || resolveImg(col.thumbnail || col.poster);
             return (
               <div key={col.id} onClick={() => openCollection(col)}
                 style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden', cursor: 'pointer', transition: 'all 0.2s', position: 'relative' }}
@@ -176,12 +161,12 @@ export default function CollectionsPage({ onSelect }) {
                     {typeStyle.label}
                   </div>
                   {/* Delete button */}
-                  <button onClick={(e) => deleteCollection(col.id, e)}
+                  {!col.sourceCollectionIds && <button onClick={(e) => deleteCollection(col.id, e)}
                     style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(0,0,0,0.6)', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0, transition: 'opacity 0.2s' }}
                     onMouseEnter={e => e.currentTarget.style.opacity = '1'}
                     onMouseLeave={e => e.currentTarget.style.opacity = '0'}>
                     <Trash2 size={13} />
-                  </button>
+                  </button>}
                   {/* Item count */}
                   <div style={{ position: 'absolute', bottom: 8, right: 10, fontSize: 12, color: 'rgba(255,255,255,0.8)', fontWeight: 600 }}>
                     {col.mediaIds?.length || 0} titles
@@ -196,7 +181,8 @@ export default function CollectionsPage({ onSelect }) {
             );
           })}
         </div>
-      )}
+          )} />
+      </div>
       <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
     </div>
   );

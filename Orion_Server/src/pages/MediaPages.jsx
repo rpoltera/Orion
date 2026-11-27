@@ -396,7 +396,7 @@ export function MusicPage({ onSelect }) {
         <div style={{ display:'flex', alignItems:'center', gap:16, marginTop:16, flexWrap:'wrap' }}>
           <div style={{ display:'flex', gap:6 }}>
             {[['title','Title'],['artist','Artist'],['album','Album'],['genre','Genre'],['year','Year']].map(([val,label]) => (
-              <button key={val} onClick={() => setSortBy(val)}
+              <button key={val} onClick={() => { setSortBy(val); if (val !== 'genre') setSelectedGenre('All'); }}
                 style={{ padding:'4px 12px', borderRadius:16, border:'none', cursor:'pointer', fontSize:12, fontWeight:600,
                   background: sortBy === val ? 'var(--accent)' : 'var(--bg-tertiary)',
                   color: sortBy === val ? 'white' : 'var(--text-muted)' }}>
@@ -404,7 +404,7 @@ export function MusicPage({ onSelect }) {
               </button>
             ))}
           </div>
-          {genres.length > 1 && <>
+          {sortBy === 'genre' && genres.length > 1 && <>
             <div style={{ width:1, height:20, background:'var(--border)' }} />
             <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
               {genres.map(g => (

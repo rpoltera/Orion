@@ -1,9 +1,13 @@
+import { seasonalCollectionArtwork } from '../utils/seasonalCollectionArtwork';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { useApp } from '../contexts/AppContext';
+import CollectionFolders from '../components/CollectionFolders';
+import { loadCollectionItems } from '../utils/collectionFolders';
 import GenreCategoryGrid from '../components/GenreCategoryGrid';
 import { FolderOpen, Play, ChevronLeft, Star, Tv } from 'lucide-react';
 import MediaCard from '../components/MediaCard';
+import { IdleTrailerRotation, loadSavedShowTrailer, trailerMediaUrl } from '../components/TrailerPreviews';
 import ScrollableGrid from '../components/ScrollableGrid';
 
 // In a browser, localhost is the viewer's computer—not the Orion server.
@@ -11,6 +15,7 @@ import ScrollableGrid from '../components/ScrollableGrid';
 const BASE = (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol))
   ? window.location.origin
   : 'http://localhost:3001';
+const EMPTY_SHOWS = [];
 const resolveImg = (url) => {
   if (!url) return null;
   if (url.startsWith('http')) return url;
@@ -190,13 +195,40 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
   const [tvData, setTvData] = useState(null);
   const [cast, setCast] = useState(showData.cast || []);
   const [showEdit, setShowEdit] = useState(false);
-  const [editMenuPos, setEditMenuPos] = useState({ top: 0, left: 0 });
+  const [showCoverEditor, setShowCoverEditor] = useState(false);
+  const [coverAddress, setCoverAddress] = useState('');
+  const [savingCover, setSavingCover] = useState(false);
+  const [metadataStatus, setMetadataStatus] = useState('');
   const [showFixMatch, setShowFixMatch] = useState(false);
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const API = `${BASE}/api`;
+
+  const saveCoverArt = async (event) => {
+    event.preventDefault();
+    if (!coverAddress.trim() || savingCover) return;
+    setSavingCover(true);
+    setMetadataStatus('Saving cover art…');
+    try {
+      const response = await fetch(`${API}/library/tvShows/cover`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ showName: show.showName, imageUrl: coverAddress.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.coverArt) throw new Error(result.error || 'Could not save cover art.');
+      setShowData(prev => ({ ...prev, thumbnail: result.coverArt, coverArt: result.coverArt }));
+      setShowCoverEditor(false);
+      setMetadataStatus('Cover art saved.');
+      await fetchLibrary('tvShows');
+    } catch (error) {
+      setMetadataStatus(error.message);
+    } finally {
+      setSavingCover(false);
+    }
+  };
 
   const loadSeasonEpisodes = (seasonNum) => {
     if (seasonEpisodes[seasonNum]) return;
@@ -229,6 +261,9 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
   const [videoFaded, setVideoFaded] = React.useState(false);
   const [trailerUrls, setTrailerUrls] = React.useState([]);
   const [trailerIdx, setTrailerIdx] = React.useState(0);
+  const [chosenTrailer, setChosenTrailer] = useState(null);
+  const [trailerReady, setTrailerReady] = useState(false);
+  const [trailerNeedsPlay, setTrailerNeedsPlay] = useState(false);
   const videoRef = React.useRef(null);
   const blurVideoRef = React.useRef(null);
 
@@ -240,8 +275,16 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
     setBlackout(false);
 
     let cancelled = false;
+    const controller = new AbortController();
 
     const load = async () => {
+      const saved = await loadSavedShowTrailer(API, show, controller.signal).catch(() => null);
+      if (cancelled) return;
+      if (saved) {
+        setTrailerUrls([saved.url]);
+        return;
+      }
+
       const overrideId = show.trailerOverride || showData.trailerOverride;
 
       if (overrideId) {
@@ -277,46 +320,51 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
     };
 
     load();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [show.showName]);
 
   const [blackout, setBlackout] = React.useState(false);
 
   React.useEffect(() => {
-    if (!trailerUrls[0]) return;
-    const t = setTimeout(() => setVideoActive(true), 5000);
+    const t = setTimeout(() => setTrailerReady(true), 10000);
     return () => clearTimeout(t);
-  }, [trailerUrls[0]]);
+  }, []);
+
+  React.useEffect(() => {
+    if (!chosenTrailer && trailerReady && trailerUrls[0]) setVideoActive(true);
+  }, [chosenTrailer, trailerReady, trailerUrls[0]]);
 
   const handleTrailerEnd = () => {
     setVideoFaded(false);
-    setTimeout(() => {
-      setTrailerIdx(i => (i + 1) % trailerUrls.length);
-      setTimeout(() => setVideoFaded(true), 800);
-    }, 500);
+    setTrailerNeedsPlay(false);
+    if (!chosenTrailer && trailerIdx + 1 < trailerUrls.length) setTrailerIdx(i => i + 1);
+    else setVideoActive(false);
   };
 
-  const currentTrailerUrl = trailerUrls[trailerIdx] || null;
+  const currentTrailerUrl = chosenTrailer || trailerUrls[trailerIdx] || null;
 
-  React.useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    if (playerOpen) { v.pause(); v.muted = true; }
-    else { v.muted = false; if (videoActive) v.play().catch(() => {}); }
-  }, [playerOpen, videoActive]);
+  const playDetailTrailer = React.useCallback(() => {
+    const video = videoRef.current;
+    if (playerOpen || !video) return;
+    video.play()?.then(() => {
+      if (videoRef.current === video) setTrailerNeedsPlay(false);
+    }).catch(error => {
+      if (videoRef.current === video && error.name === 'NotAllowedError') {
+        setTrailerNeedsPlay(true);
+        if (chosenTrailer) setMetadataStatus('Trailer saved. Click Play trailer to preview it.');
+      }
+    });
+  }, [chosenTrailer, playerOpen]);
 
-  // Set src imperatively when both URL and active state are ready, then play
   React.useEffect(() => {
     if (!currentTrailerUrl || !videoActive) return;
-    if (videoRef.current) {
-      videoRef.current.src = currentTrailerUrl;
-      videoRef.current.play().catch(() => {});
+    if (playerOpen) {
+      videoRef.current?.pause();
+      blurVideoRef.current?.pause();
+    } else {
+      playDetailTrailer();
     }
-    if (blurVideoRef.current) {
-      blurVideoRef.current.src = currentTrailerUrl;
-      blurVideoRef.current.play().catch(() => {});
-    }
-  }, [currentTrailerUrl, videoActive]);
+  }, [currentTrailerUrl, playDetailTrailer, playerOpen, videoActive]);
 
   const posterUrl = resolveImg(showData.thumbnail);
   const backdropUrl = resolveImg(showData.backdrop);
@@ -324,12 +372,26 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
   const clearLogoUrl = `${BASE}/api/clearlogo-show/${encodeURIComponent(showData.showName)}`;
   const metaBadges = [show.contentRating, 'HD'].filter(Boolean);
 
-  const handleRefresh = async () => {
-    setRefreshing(true); setShowEdit(false);
+  const queueMetadataRefresh = async (tmdbId) => {
+    setRefreshing(true);
+    setMetadataStatus('Requesting metadata refresh…');
     try {
-      await fetch(`${API}/library/tvShows/refreshShow`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ showName: show.showName }) });
-      await fetchLibrary();
+      const response = await fetch(`${API}/library/tvShows/refreshShow`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ showName: show.showName, tmdbId }),
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      setMetadataStatus('Metadata refresh queued.');
+      await fetchLibrary('tvShows');
+    } catch (error) {
+      setMetadataStatus('Metadata refresh: ' + error.message);
     } finally { setRefreshing(false); }
+  };
+
+  const handleRefresh = () => {
+    setShowEdit(false);
+    queueMetadataRefresh();
   };
 
   const [scanning, setScanning] = useState(false);
@@ -358,10 +420,10 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
     } finally { setSearching(false); }
   };
 
-  const handleFixMatch = async (tmdbId) => {
-    setShowFixMatch(false); setSearchResults([]);
-    await fetch(`${API}/library/tvShows/refreshShow`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ showName: show.showName, tmdbId }) });
-    await fetchLibrary();
+  const handleFixMatch = (tmdbId) => {
+    setShowFixMatch(false);
+    setSearchResults([]);
+    queueMetadataRefresh(tmdbId);
   };
 
   const [showFixTrailer, setShowFixTrailer] = useState(false);
@@ -369,41 +431,37 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
   const [fixingTrailer, setFixingTrailer] = useState(false);
 
   const handleFixTrailer = async () => {
-    if (!trailerUrl.trim()) return;
+    if (!trailerUrl.trim() || fixingTrailer) return;
     setFixingTrailer(true);
+    setMetadataStatus('Downloading trailer from YouTube…');
+    let stage = 'download';
     try {
-      const ytMatch = trailerUrl.match(/[?&]v=([^&]+)/) || trailerUrl.match(/youtu\.be\/([^?]+)/);
-      if (!ytMatch) { alert('Invalid YouTube URL'); setFixingTrailer(false); return; }
-      const newVideoId = ytMatch[1];
+      const youtubeUrl = trailerUrl.trim();
+      const query = new URLSearchParams({ url: youtubeUrl, showName: show.showName, prepare: '1' });
+      const download = await fetch(`${API}/ytdlp/stream?${query}`, { signal: AbortSignal.timeout(160000) });
+      const prepared = await download.json().catch(() => ({}));
+      if (!download.ok || !prepared.ok) throw new Error(prepared.error || `Trailer download failed (HTTP ${download.status}).`);
 
-      // Tell server to clear ALL old trailer files for this show and record the new correct ID
-      await fetch(`${API}/tv-trailers/set`, {
+      stage = 'save';
+      setMetadataStatus('Saving trailer…');
+      const response = await fetch(`${API}/tv-trailers/set`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ showName: show.showName, youtubeUrl: trailerUrl })
+        body: JSON.stringify({ showName: show.showName, youtubeUrl }),
+        signal: AbortSignal.timeout(12000),
       });
-
-      // Delete ALL mp4 files from AppData trailer cache that aren't the new one
-      // We don't know which old IDs exist so delete everything via the list endpoint
-      const cacheData = await fetch(`${API}/ytdlp/cache`).then(r => r.json()).catch(() => ({ files: [] }));
-      for (const f of (cacheData.files || [])) {
-        const id = f.replace('.mp4', '');
-        if (id !== newVideoId) {
-          await fetch(`${API}/ytdlp/cache/${id}`, { method: 'DELETE' }).catch(() => {});
-        }
-      }
-
-      // Force reload trailer in UI with new URL
-      const newUrl = `${BASE}/api/ytdlp/stream?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + newVideoId)}&showName=${encodeURIComponent(show.showName)}&t=${Date.now()}`;
-      setTrailerUrls([newUrl]);
-      setTrailerIdx(0);
-      setVideoActive(false);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.url) throw new Error(result.error || `Trailer save failed (HTTP ${response.status}).`);
+      const newUrl = trailerMediaUrl(API, result.url + '&t=' + Date.now());
+      setChosenTrailer(newUrl);
+      setVideoActive(true);
       setVideoFaded(false);
+      setTrailerNeedsPlay(false);
       setBlackout(false);
-      setTimeout(() => setVideoActive(true), 500);
-
-      // Update local state so next remount uses override without server
-      setShowData(prev => ({ ...prev, trailerOverride: newVideoId }));
+      setShowFixTrailer(false);
+      setMetadataStatus('Trailer saved. Loading preview…');
+    } catch (error) {
+      setMetadataStatus(error.name === 'TimeoutError' ? `Orion took too long to ${stage} the trailer. Try again.` : error.message);
     } finally { setFixingTrailer(false); }
   };
 
@@ -446,24 +504,30 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
         {videoActive && currentTrailerUrl && (
           <>
             {/* Blurred fill — covers letterbox/pillarbox bars */}
-            <video
+            {videoFaded && !playerOpen && <video
               ref={blurVideoRef}
-              autoPlay playsInline muted
+              src={currentTrailerUrl} autoPlay playsInline muted
               style={{ position: 'absolute', inset: 0, width: '100%', height: '100%',
                 objectFit: 'cover', filter: 'blur(22px) brightness(0.35)',
                 transform: 'scale(1.08)',
                 opacity: videoFaded ? 1 : 0, transition: 'opacity 1.5s ease', zIndex: 0 }}
-            />
+            />}
             {/* Sharp foreground — no stretch, correct aspect ratio */}
             <video
               ref={el => { videoRef.current = el; if (activeVideoRef) activeVideoRef.current = el; }}
-              autoPlay playsInline
+              src={currentTrailerUrl} playsInline
               style={{ position: 'absolute', inset: 0, width: '100%', height: '100%',
                 objectFit: 'contain',
                 opacity: videoFaded ? 1 : 0, transition: 'opacity 1.5s ease', zIndex: 1 }}
-              onCanPlay={() => setVideoFaded(true)}
+              onPlaying={() => {
+                setVideoFaded(true);
+                if (chosenTrailer) setMetadataStatus('Trailer saved.');
+              }}
               onEnded={handleTrailerEnd}
-              onError={handleTrailerEnd}
+              onError={() => {
+                if (chosenTrailer) setMetadataStatus('Trailer saved, but Orion could not play the YouTube video.');
+                handleTrailerEnd();
+              }}
             />
           </>
         )}
@@ -471,15 +535,6 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
         {/* Gradient */}
         <div style={{ position: 'absolute', inset: 0,
           background: 'linear-gradient(to bottom, rgba(0,0,0,0.15) 0%, transparent 30%, rgba(0,0,0,0.5) 80%, rgba(0,0,0,0.9) 100%)' }} />
-
-        {/* Back */}
-        <button onClick={onBack}
-          style={{ position: 'absolute', top: 24, left: 24, zIndex: 10,
-            background: 'rgba(0,0,0,0.55)', border: '1px solid rgba(255,255,255,0.2)',
-            color: 'white', padding: '7px 14px', borderRadius: 20, cursor: 'pointer',
-            fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, backdropFilter: 'blur(8px)' }}>
-          <ChevronLeft size={15} /> All Shows
-        </button>
 
         {/* Two-column content */}
         <div style={{ position: 'absolute', top: 72, left: 0, right: 0,
@@ -613,64 +668,111 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
                 <Play size={18} fill="black" /> PLAY
               </button>
 
-              <div style={{ position: 'relative' }}>
-                <button onClick={e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setEditMenuPos({ top: r.bottom + 4, left: r.left }); setShowEdit(v => !v); }}
-                  style={{ width: 42, height: 42, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: showEdit ? 'rgba(99,102,241,0.5)' : 'rgba(255,255,255,0.15)',
-                    border: `1px solid ${showEdit ? 'rgba(99,102,241,0.8)' : 'rgba(255,255,255,0.3)'}`,
-                    color: 'white', cursor: 'pointer', backdropFilter: 'blur(8px)', fontSize: 15 }}>✏️</button>
-                {showEdit && (
-                  <div style={{ position: 'fixed', top: editMenuPos.top, left: editMenuPos.left, background: '#1a1a2e',
-                    border: '1px solid rgba(255,255,255,0.12)', borderRadius: 10, padding: 6,
-                    zIndex: 20, minWidth: 175, boxShadow: '0 8px 32px rgba(0,0,0,0.8)' }}>
-                    <button onClick={handleRefresh} disabled={refreshing}
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
-                        background: 'none', border: 'none', color: refreshing ? '#10b981' : 'rgba(255,255,255,0.85)',
-                        cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                      ⟳ {refreshing ? 'Refreshing…' : 'Refresh Metadata'}
-                    </button>
-                    <button onClick={handleScanFolder} disabled={scanning}
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
-                        background: 'none', border: 'none', color: scanning ? '#10b981' : 'rgba(255,255,255,0.85)',
-                        cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                      📂 {scanning ? 'Scanning…' : 'Scan Folder'}
-                    </button>
-                    <button onClick={() => { setShowEdit(false); setShowFixMatch(true); setSearchQ(showData.showName || ''); setSearchResults([]); }}
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
-                        background: 'none', border: 'none', color: 'rgba(255,255,255,0.85)',
-                        cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                      🔍 Fix Match
-                    </button>
-                    <button onClick={() => { setShowEdit(false); setShowFixTrailer(true); setTrailerUrl(''); }}
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
-                        background: 'none', border: 'none', color: 'rgba(255,255,255,0.85)',
-                        cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                      🎬 Fix Trailer
-                    </button>
-                    <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 8px' }} />
-                    <button onClick={handleDeleteShow}
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
-                        background: 'none', border: 'none', color: '#f87171',
-                        cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
-                      onMouseEnter={e => e.currentTarget.style.background = 'rgba(248,113,113,0.1)'}
-                      onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                      🗑️ Remove from Library
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
 
+          </div>{/* end right column */}
+        </div>{/* end two-column */}
+      </div>{/* end hero */}
+
+      <div style={{ position: 'absolute', top: 24, left: 24, right: 24, zIndex: 30,
+        display: 'flex', alignItems: 'center', gap: 10, pointerEvents: 'none' }}>
+        <button onClick={onBack}
+          style={{ pointerEvents: 'auto',
+            background: 'rgba(0,0,0,0.55)', border: '1px solid rgba(255,255,255,0.2)',
+            color: 'white', padding: '7px 14px', borderRadius: 20, cursor: 'pointer',
+            fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, backdropFilter: 'blur(8px)' }}>
+          <ChevronLeft size={15} /> All Shows
+        </button>
+        <div style={{ position: 'relative', pointerEvents: 'auto' }}>
+          <button type="button" aria-label="Edit metadata" title="Edit metadata"
+            aria-expanded={showEdit} onClick={() => {
+              setShowFixMatch(false);
+              setShowFixTrailer(false);
+              setShowCoverEditor(false);
+              setShowEdit(value => !value);
+            }}
+            style={{ width: 36, height: 36, borderRadius: '50%', display: 'grid', placeItems: 'center',
+              background: showEdit ? '#35346c' : 'rgba(0,0,0,0.55)',
+              border: '1px solid rgba(255,255,255,0.24)', color: 'white', cursor: 'pointer' }}>✏️</button>
+          {showEdit && (
+            <div style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, pointerEvents: 'auto', background: '#1a1a2e',
+              border: '1px solid rgba(255,255,255,0.12)', borderRadius: 10, padding: 6,
+              width: 200, boxShadow: '0 8px 32px rgba(0,0,0,0.8)' }}>
+              <button onClick={handleRefresh} disabled={refreshing}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
+                  background: 'none', border: 'none', color: refreshing ? '#10b981' : 'rgba(255,255,255,0.85)',
+                  cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
+                onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                ⟳ {refreshing ? 'Refreshing…' : 'Refresh Metadata'}
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => {
+                setShowEdit(false);
+                setCoverAddress('');
+                setShowCoverEditor(true);
+              }}>
+                Change Cover Art
+              </button>
+              <button onClick={handleScanFolder} disabled={scanning}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
+                  background: 'none', border: 'none', color: scanning ? '#10b981' : 'rgba(255,255,255,0.85)',
+                  cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
+                onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                📂 {scanning ? 'Scanning…' : 'Scan Folder'}
+              </button>
+              <button onClick={() => { setShowEdit(false); setShowFixMatch(true); setSearchQ(showData.showName || ''); setSearchResults([]); setShowFixTrailer(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
+                  background: 'none', border: 'none', color: 'rgba(255,255,255,0.85)',
+                  cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
+                onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                🔍 Fix Match
+              </button>
+              <button onClick={() => { setShowEdit(false); setShowFixTrailer(true); setTrailerUrl(''); setShowFixMatch(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
+                  background: 'none', border: 'none', color: 'rgba(255,255,255,0.85)',
+                  cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
+                onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                🎬 Fix Trailer
+              </button>
+              <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 8px' }} />
+              <button onClick={handleDeleteShow}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '9px 12px',
+                  background: 'none', border: 'none', color: '#f87171',
+                  cursor: 'pointer', fontSize: 13, borderRadius: 6 }}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(248,113,113,0.1)'}
+                onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                🗑️ Remove from Library
+              </button>
+            </div>
+          )}
+        </div>
+        {videoActive && trailerNeedsPlay && !playerOpen && (
+          <button type="button" className="btn btn-secondary" onClick={playDetailTrailer}
+            style={{ pointerEvents: 'auto' }}>Play trailer</button>
+        )}
+        {metadataStatus && <span role="status" style={{ color: 'white', background: '#1a1a2e',
+          borderRadius: 6, padding: '6px 10px', fontSize: 12 }}>{metadataStatus}</span>}
+        {(showFixMatch || showFixTrailer || showCoverEditor) && (
+          <div style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0,
+            width: 'min(100%, 460px)', maxHeight: 'calc(100dvh - 88px)', overflowY: 'auto', pointerEvents: 'auto' }}>
+            {showCoverEditor && (
+              <form onSubmit={saveCoverArt} style={{ display: 'grid', gap: 10, padding: 18,
+                background: '#151527', border: '1px solid var(--border)', borderRadius: 10 }}>
+                <label htmlFor="tv-cover-address">IMDb cover image address</label>
+                <input id="tv-cover-address" type="url" className="search-input" value={coverAddress}
+                  onChange={event => setCoverAddress(event.target.value)} required
+                  placeholder="https://m.media-amazon.com/images/M/…" />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="submit" className="btn btn-primary" disabled={savingCover}>Save cover</button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowCoverEditor(false)}>Cancel</button>
+                </div>
+              </form>
+            )}
             {showFixMatch && (
-              <div style={{ marginTop: 16, background: 'rgba(0,0,0,0.4)', borderRadius: 10,
+              <div style={{ background: '#151527', borderRadius: 10,
                 border: '1px solid rgba(99,102,241,0.3)', padding: 18 }}>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.45)', letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 12 }}>
                   Fix Match — Search TMDB
@@ -679,7 +781,7 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
                   <input value={searchQ} onChange={e => setSearchQ(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleSearch()}
                     placeholder="Search TMDB..."
-                    style={{ flex: 1, padding: '8px 12px', background: 'rgba(255,255,255,0.07)',
+                    style={{ flex: 1, minWidth: 0, padding: '8px 12px', background: 'rgba(255,255,255,0.07)',
                       border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6, color: 'white', fontSize: 13, outline: 'none' }} />
                   <button onClick={handleSearch} disabled={searching}
                     style={{ padding: '8px 16px', background: 'var(--accent)', color: 'white', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
@@ -712,7 +814,7 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
             )}
 
             {showFixTrailer && (
-              <div style={{ marginTop: 16, background: 'rgba(0,0,0,0.4)', borderRadius: 10,
+              <div style={{ background: '#151527', borderRadius: 10,
                 border: '1px solid rgba(245,158,11,0.3)', padding: 18 }}>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.45)', letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 12 }}>
                   Fix Trailer — Paste YouTube URL
@@ -720,7 +822,7 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
                 <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                   <input value={trailerUrl} onChange={e => setTrailerUrl(e.target.value)}
                     placeholder="https://www.youtube.com/watch?v=..."
-                    style={{ flex: 1, padding: '8px 12px', background: 'rgba(255,255,255,0.07)',
+                    style={{ flex: 1, minWidth: 0, padding: '8px 12px', background: 'rgba(255,255,255,0.07)',
                       border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6, color: 'white', fontSize: 13, outline: 'none' }} />
                   <button onClick={handleFixTrailer} disabled={fixingTrailer}
                     style={{ padding: '8px 16px', background: '#f59e0b', color: 'black', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
@@ -733,14 +835,13 @@ function ShowDetail({ show, onBack, onSelect, prevShow, nextShow, onPrev, onNext
                   </button>
                 </div>
                 <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)' }}>
-                  This will clear the wrong cached trailer and play your chosen YouTube video instead.
+                  Orion will use this YouTube video as the trailer for this show.
                 </div>
               </div>
             )}
-
-          </div>{/* end right column */}
-        </div>{/* end two-column */}
-      </div>{/* end hero */}
+          </div>
+        )}
+      </div>
 
       {/* Arrows */}
       {prevShow && (
@@ -892,7 +993,7 @@ function ShowCard({ show, onClick }) {
 
   return (
     <div ref={cardRef} data-alpha={show.showName}>
-      <MediaCard item={item} onClick={() => onClick(show)} onPlay={handlePlay} />
+      <MediaCard landscape item={item} onClick={() => onClick(show)} onPlay={handlePlay} />
     </div>
   );
 }
@@ -912,20 +1013,17 @@ function AlphaGroupedGrid({ items, getKey, renderItem }) {
   }, [items, getKey]);
 
   return (
-    <div style={{ paddingRight: 36 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-        gap: '32px 20px', padding: '8px 4px' }}>
-        {items.map((item, i) => {
-          const k = (getKey(item) || '').toUpperCase().replace(/^(THE |A |AN )/, '');
-          const letter = k[0] && /[A-Z]/.test(k[0]) ? k[0] : '#';
-          const isFirst = firstOfLetter[letter] === i;
-          return (
-            <div key={i} id={isFirst ? `alpha-${letter}` : undefined}>
-              {renderItem(item)}
-            </div>
-          );
-        })}
-      </div>
+    <div className="landscape-card-grid tv-library-grid">
+      {items.map((item, i) => {
+        const k = (getKey(item) || '').toUpperCase().replace(/^(THE |A |AN )/, '');
+        const letter = k[0] && /[A-Z]/.test(k[0]) ? k[0] : '#';
+        const isFirst = firstOfLetter[letter] === i;
+        return (
+          <div key={item.id || getKey(item)} id={isFirst ? `alpha-${letter}` : undefined}>
+            {renderItem(item)}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -982,6 +1080,7 @@ export function TVShowsPage({ onSelect, initialShow = null, onInitialShowConsume
   const [tab, setTab]     = useState('library');
   const [genre, setGenre] = useState(null);
   const [genres, setGenres] = useState([]);
+  const [collectionFolder, setCollectionFolder] = useState(null);
   const [selectedCollection, setSelectedCollection] = useState(null);
   const [collectionShows, setCollectionShows] = useState([]);
   const [collectionLoading, setCollectionLoading] = useState(false);
@@ -1028,12 +1127,12 @@ export function TVShowsPage({ onSelect, initialShow = null, onInitialShowConsume
     setCollectionLoading(true);
     setCollectionShows([]);
     try {
-      const data = await fetch(`${API}/collections/${collection.id}`).then(r => r.json());
+      const items = await loadCollectionItems(API, collection);
       const byShowName = new Map((library.tvShows || []).map(show => [
         String(show.showName || show.seriesTitle || show.title || '').trim().toLowerCase(), show,
       ]));
       const seen = new Set();
-      const shows = (data.items || []).map(item => {
+      const shows = items.map(item => {
         const name = String(item.seriesTitle || item.showName || item.title || '').trim();
         return byShowName.get(name.toLowerCase()) || { ...item, showName: name, title: name };
       }).filter(show => {
@@ -1235,6 +1334,21 @@ export function TVShowsPage({ onSelect, initialShow = null, onInitialShowConsume
       return 0;
     }), [shows, genre, search, filter]);
 
+  let trailerShows = EMPTY_SHOWS;
+  let trailerView = tab;
+  if (tab === 'library') {
+    trailerShows = filtered;
+    if (genre) trailerView = 'genre:' + (genre.id || genre.name);
+  }
+  if (tab === 'collections' && selectedCollection && !collectionLoading) {
+    trailerShows = collectionShows;
+    trailerView = 'collection:' + selectedCollection.id;
+  }
+  if (tab === 'networks' && streamingService && !networkLoading) {
+    trailerShows = networkShows;
+    trailerView = 'network:' + streamingService;
+  }
+
   const [tvVisible, setTvVisible] = React.useState(200);
   const gridRef = React.useRef(null);
   const visibleFiltered = useMemo(() => filtered.slice(0, tvVisible), [filtered, tvVisible]);
@@ -1263,28 +1377,25 @@ export function TVShowsPage({ onSelect, initialShow = null, onInitialShowConsume
 
   return (
     <>
-    <div className="page" style={{ position:'relative', zIndex:0 }}>
-      <div style={{ height: 360 }} />
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <div>
-            <div className="page-title">📺 TV Shows</div>
-            <div className="page-subtitle">{(libraryCounts?.tvShows || shows.length).toLocaleString()} series · {(libraryCounts?.tvShows_episodes || shows.reduce((s,sh)=>s+(sh.episodeCount||0),0)).toLocaleString()} episodes</div>
-          </div>
+    <div className="page tv-library-page" style={{ position:'relative', zIndex:0 }}>
+      <div className={shows.length ? 'tv-library-hero tv-library-hero--featured' : 'tv-library-hero'}>
+        {shows.length > 0 && (
+          <IdleTrailerRotation items={trailerShows} mediaType="tvShows" viewKey={trailerView} hero
+            heroArtwork={resolveImg(trailerShows.find(show => show.backdrop)?.backdrop)} />
+        )}
+        <div className="page-header">
+          <h1 className="page-title">TV Shows</h1>
+          <div className="page-subtitle">{(libraryCounts?.tvShows || shows.length).toLocaleString()} series · {(libraryCounts?.tvShows_episodes || shows.reduce((s,sh)=>s+(sh.episodeCount||0),0)).toLocaleString()} episodes</div>
         </div>
-      </div>
 
-      {/* Main tabs */}
-      <div style={{ display:'flex', gap:2, borderBottom:'1px solid var(--border)', marginBottom:20 }}>
-        {[{id:'library',label:'Library'},{id:'collections',label:'Collections'},{id:'networks',label:'Networks'},{id:'categories',label:'Categories'}].map(t => (
-          <button key={t.id} onClick={() => { setTab(t.id); setGenre(null); setSelectedCollection(null); setStreamingService(null); }} style={{
-            padding:'10px 22px', border:'none', cursor:'pointer', fontSize:14, fontWeight:600,
-            background:'transparent',
-            color: tab===t.id ? 'var(--accent)' : 'var(--text-muted)',
-            borderBottom: tab===t.id ? '2px solid var(--accent)' : '2px solid transparent',
-            transition:'all 0.15s', marginBottom:-1,
-          }}>{t.label}</button>
-        ))}
+        <nav className="tv-library-tabs" aria-label="TV show sections">
+          {[{id:'library',label:'Library'},{id:'collections',label:'Collections'},{id:'networks',label:'Networks'},{id:'categories',label:'Categories'}].map(t => (
+            <button key={t.id} type="button" aria-pressed={tab === t.id}
+              onClick={() => { setTab(t.id); setGenre(null); setSelectedCollection(null); setStreamingService(null); }}>
+              {t.label}
+            </button>
+          ))}
+        </nav>
       </div>
 
       {/* LIBRARY */}
@@ -1330,25 +1441,18 @@ export function TVShowsPage({ onSelect, initialShow = null, onInitialShowConsume
             {collectionLoading ? (
               <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:200 }}><div style={{ width:32, height:32, border:'3px solid var(--bg-tertiary)', borderTop:'3px solid var(--accent)', borderRadius:'50%', animation:'spin 0.8s linear infinite' }} /></div>
             ) : (
-              <div className="tv-grid">
+              <div className="tv-grid landscape-card-grid">
                 {collectionShows.map(show => <ShowCard key={show.id || show.showName} show={show} onClick={setSelectedShow} />)}
               </div>
             )}
           </>
-        ) : tvCollections.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-state-icon">📁</div>
-            <h3>No TV collections yet</h3>
-            <p>TV collections group shows by network (ABC, Netflix, HBO, etc.).<br/><br/>
-            To build them:<br/>
-            1. Run <strong>Settings → Library → Fetch Metadata</strong> so shows have network info<br/>
-            2. Go to <strong>Auto Collections → Run Now</strong></p>
-          </div>
         ) : (
+          <CollectionFolders collections={tvCollections} folder={collectionFolder}
+            onFolderChange={setCollectionFolder} renderCollections={folderCollections => (
           <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:16 }}>
-            {tvCollections.map(col => {
+            {folderCollections.map(col => {
               const img = col.thumbnail || col.poster;
-              const imgUrl = img ? (img.startsWith('http') ? img : `${BASE}${img}`) : null;
+              const imgUrl = seasonalCollectionArtwork(col.id) || (img ? (img.startsWith('http') ? img : `${BASE}${img}`) : null);
               return (
                 <div key={col.id} onClick={() => openCollection(col)} style={{ borderRadius:'var(--radius-lg)', overflow:'hidden', cursor:'pointer', background:'var(--bg-card)', border:'1px solid var(--border)', transition:'transform 0.2s' }}
                   onMouseEnter={e => e.currentTarget.style.transform='translateY(-4px)'}
@@ -1358,13 +1462,14 @@ export function TVShowsPage({ onSelect, initialShow = null, onInitialShowConsume
                     {!imgUrl && '📺'}
                     <div style={{ position:'absolute', bottom:0, left:0, right:0, padding:'40px 12px 12px', background:'linear-gradient(transparent,rgba(0,0,0,0.85))' }}>
                       <div style={{ fontWeight:700, fontSize:14 }}>{col.name}</div>
-                      <div style={{ fontSize:12, color:'rgba(255,255,255,0.5)', marginTop:3 }}>{col.mediaIds?.length||0} shows</div>
+                      <div style={{ fontSize:12, color:'rgba(255,255,255,0.5)', marginTop:3 }}>{col.mediaIds?.length || 0} {col.sourceCollectionIds ? 'entries' : 'shows'}</div>
                     </div>
                   </div>
                 </div>
               );
             })}
           </div>
+            )} />
         )}
       </>)}
 
@@ -1385,8 +1490,8 @@ export function TVShowsPage({ onSelect, initialShow = null, onInitialShowConsume
                   <div style={{ width:32, height:32, border:'3px solid var(--bg-tertiary)', borderTop:'3px solid var(--accent)', borderRadius:'50%', animation:'spin 0.8s linear infinite' }} />
                 </div>
               ) : (
-                <div className="tv-grid">
-                  {networkShows.map(show => <MediaCard key={show.id || show.title} item={show} onClick={() => onSelect?.(show)} />)}
+                <div className="tv-grid landscape-card-grid">
+                  {networkShows.map(show => <MediaCard landscape key={show.id || show.title} item={show} onClick={() => onSelect?.(show)} />)}
                 </div>
               )}
             </>

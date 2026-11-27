@@ -1,12 +1,28 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <component name="MediaTile" extends="Group">
-  <interface><field id="itemContent" type="node" onChange="showContent" /></interface>
+  <interface>
+    <field id="itemContent" type="node" onChange="showContent" />
+    <field id="focusPercent" type="float" onChange="showFocus" />
+  </interface>
   <children>
-    <Rectangle id="background" width="148" height="180" color="202936" />
-    <Poster id="poster" width="148" height="180" loadDisplayMode="scaleToFill" />
-    <Rectangle id="shade" translation="[0,124]" width="148" height="56" color="0B0F16E8" />
-    <Label id="title" translation="[8,132]" width="132" height="29" font="font:SmallBoldSystemFont" color="F9FAFB" maxLines="2" wrap="true" />
-    <Label id="subtitle" translation="[8,163]" width="132" height="14" font="font:TinySystemFont" color="B8C0D0" maxLines="1" wrap="false" />
+    <Rectangle id="focusBorder" translation="[-12,-2]" width="129" height="244" color="0xF2F4F8FF" visible="false" />
+    <Group id="card" translation="[0,90]">
+      <Rectangle id="background" width="104" height="150" color="0x24272BFF" />
+      <Poster id="poster" width="104" height="150" loadWidth="240" loadHeight="320" loadDisplayMode="scaleToFit" />
+      <Rectangle id="menuShade" width="104" height="150" color="0x080A0EE8" visible="false" />
+      <Label id="menuTitle" translation="[7,42]" width="90" height="54" font="font:TinySystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="3" wrap="true" visible="false" />
+      <Label id="menuSubtitle" translation="[7,101]" width="90" height="32" font="font:TinySystemFont" color="0xB8C0D0FF" horizAlign="center" vertAlign="center" maxLines="2" wrap="true" visible="false" />
+    </Group>
+    <Group id="info" translation="[-10,180]" visible="false">
+      <Rectangle width="125" height="60" color="0x080A0EF2" />
+      <Label id="descriptionLine0" translation="[6,2]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
+      <Label id="descriptionLine1" translation="[6,11]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
+      <Label id="descriptionLine2" translation="[6,20]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
+      <Label id="descriptionLine3" translation="[6,29]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
+      <Label id="descriptionLine4" translation="[6,38]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
+      <Label id="descriptionLine5" translation="[6,47]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
+    </Group>
+    <Timer id="detailsTimer" duration="5" repeat="false" />
   </children>
   <script type="text/brightscript" uri="pkg:/components/MediaTile.brs" />
 </component>

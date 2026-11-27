@@ -8,23 +8,28 @@ const express = require('express');
 
 module.exports = function settingsRoutes({ db, io, getConfig, getSettings, updateConfig, updateSettings, saveConfig, OrionDB, PATHS, detectHardwareAccel, resetEncoder }) {
   const router = express.Router();
+  // Claude sec-fix: GET requests need no login, so never send API keys back in full.
+  const MASK = '\u2022\u2022\u2022\u2022';
+  const _mask = (v) => v ? MASK + String(v).slice(-4) : '';
+  const _dropMasked = (b) => { for (const k of Object.keys(b || {})) if (typeof b[k] === 'string' && b[k].startsWith(MASK)) delete b[k]; };
 
   // ── Config ──────────────────────────────────────────────────────────────────
   router.get('/config', (_, res) => {
     const config = getConfig();
     res.json({
-      tmdbApiKey:     config.tmdbApiKey     || '',
-      omdbApiKey:     config.omdbApiKey     || '',
-      lastfmKey:      config.lastfmKey      || '',
-      fanartKey:      config.fanartKey      || '',
-      tvdbKey:        config.tvdbKey        || '',
+      tmdbApiKey:     _mask(config.tmdbApiKey)     ,
+      omdbApiKey:     _mask(config.omdbApiKey)     ,
+      lastfmKey:      _mask(config.lastfmKey)      ,
+      fanartKey:      _mask(config.fanartKey)      ,
+      tvdbKey:        _mask(config.tvdbKey)        ,
       metadataSource: config.metadataSource || 'auto',
-      youtubeApiKey:  config.youtubeApiKey  || '',
+      youtubeApiKey:  _mask(config.youtubeApiKey)  ,
       homeLayout:     config.homeLayout     || null,
     });
   });
 
   router.put('/config', (req, res) => {
+    _dropMasked(req.body);
     const allowed = ['tmdbApiKey','omdbApiKey','lastfmKey','fanartKey','tvdbKey','metadataSource','youtubeApiKey','homeLayout'];
     const updates = {};
     allowed.forEach(k => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
@@ -37,16 +42,18 @@ module.exports = function settingsRoutes({ db, io, getConfig, getSettings, updat
     const config = getConfig(), settings = getSettings();
     res.json({
       ...settings,
-      tmdbApiKey:     config.tmdbApiKey     || '',
-      omdbApiKey:     config.omdbApiKey     || '',
-      lastfmKey:      config.lastfmKey      || '',
-      fanartKey:      config.fanartKey      || '',
-      youtubeApiKey:  config.youtubeApiKey  || '',
+      tmdbApiKey:     _mask(config.tmdbApiKey)     ,
+      omdbApiKey:     _mask(config.omdbApiKey)     ,
+      lastfmKey:      _mask(config.lastfmKey)      ,
+      fanartKey:      _mask(config.fanartKey)      ,
+      youtubeApiKey:  _mask(config.youtubeApiKey)  ,
+      tvdbKey:        _mask(config.tvdbKey),
       metadataSource: config.metadataSource || settings.metadataSource || 'auto',
     });
   });
 
   router.put('/settings', (req, res) => {
+    _dropMasked(req.body);
     // Sync API keys into config
     const configKeys = ['tmdbApiKey','omdbApiKey','lastfmKey','fanartKey','tvdbKey','youtubeApiKey','metadataSource'];
     const configUpdates = {};
@@ -142,6 +149,24 @@ module.exports = function settingsRoutes({ db, io, getConfig, getSettings, updat
   });
 
   // ── Local AI (Ollama) proxy ───────────────────────────────────────────────────
+  // Security: AI endpoints accept a client-supplied Ollama URL — SSRF surface.
+  // Only allow http(s) to loopback / LAN private ranges (no file://, no metadata IPs).
+  const _privateIP = (u) => {
+    try {
+      const host = new URL(u).hostname.replace(/^\[|\]$/g, '');
+      if (host === 'localhost' || host === '127.0.0.1') return true;
+      const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+      if (!m) return true; // unresolvable here; fetch will handle
+      const [a, b] = [m[1], m[2]].map(Number);
+      return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    } catch { return false; }
+  };
+  const _safeOllama = (raw) => {
+    const u = String(raw || 'http://localhost:11434').replace(/\/+$/, '').replace(/\/v1(\/.*)?$/, '');
+    if (!/^https?:\/\//i.test(u) || !_privateIP(u)) return null;
+    return u;
+  };
+
   router.post('/ai/install-ollama', (req, res) => {
     const { spawn } = require('child_process');
     const isWin = process.platform === 'win32';
@@ -197,7 +222,8 @@ echo "Ollama installed and started!"
   });
 
   router.get('/ai/status', async (req, res) => {
-    const url = (req.query.url || 'http://localhost:11434').replace(/\/+$/, '').replace(/\/v1$/, '');
+    const url = _safeOllama(req.query.url);
+    if (!url) return res.status(400).json({ ok: false, error: 'url must be http(s) on loopback/LAN' });
     try {
       const r = await fetch(`${url}/api/version`, { signal: AbortSignal.timeout(4000) });
       const d = await r.json();
@@ -208,7 +234,8 @@ echo "Ollama installed and started!"
   });
 
   router.get('/ai/models', async (req, res) => {
-    const url = (req.query.url || 'http://localhost:11434').replace(/\/+$/, '').replace(/\/v1(\/.*)?$/, '');
+    const url = _safeOllama(req.query.url);
+    if (!url) return res.status(400).json({ ok: false, error: 'url must be http(s) on loopback/LAN' });
     try {
       const r = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(8000) });
       if (!r.ok) return res.json({ ok: false, models: [], error: 'HTTP ' + r.status });
@@ -223,7 +250,8 @@ echo "Ollama installed and started!"
   router.post('/ai/pull', async (req, res) => {
     const { model, url: ollamaUrl = 'http://localhost:11434' } = req.body;
     if (!model) return res.status(400).json({ error: 'model required' });
-    const base = ollamaUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+    const base = _safeOllama(ollamaUrl);
+    if (!base) return res.status(400).json({ error: 'url must be http(s) on loopback/LAN' });
     res.setHeader('Content-Type', 'application/x-ndjson');
     res.setHeader('Transfer-Encoding', 'chunked');
     try {
@@ -250,7 +278,8 @@ echo "Ollama installed and started!"
   });
 
   router.delete('/ai/models/:name', async (req, res) => {
-    const url = (req.query.url || 'http://localhost:11434').replace(/\/+$/, '').replace(/\/v1$/, '');
+    const url = _safeOllama(req.query.url);
+    if (!url) return res.status(400).json({ error: 'url must be http(s) on loopback/LAN' });
     try {
       await fetch(`${url}/api/delete`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: req.params.name }) });
       res.json({ ok: true });
@@ -259,7 +288,8 @@ echo "Ollama installed and started!"
 
   router.post('/ai/test', async (req, res) => {
     const { url: ollamaUrl = 'http://localhost:11434', model = 'llama3.2' } = req.body;
-    const base = ollamaUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+    const base = _safeOllama(ollamaUrl);
+    if (!base) return res.status(400).json({ error: 'url must be http(s) on loopback/LAN' });
     try {
       const r = await fetch(`${base}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, prompt: 'Reply with exactly: OK', stream: false }), signal: AbortSignal.timeout(30000) });
       const d = await r.json();

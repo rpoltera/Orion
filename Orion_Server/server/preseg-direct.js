@@ -1,10 +1,10 @@
 // ============================================================================
-// preseg-direct.js — zero-ffmpeg HLS serving for fully pre-segmented channels
+// preseg-direct.js â€” zero-ffmpeg HLS serving for fully pre-segmented channels
 // ============================================================================
 //
 // When every item on a channel already has a preseg "done" rendition on disk
 // (built by preseg-service.js into <dir>/.hls/<mediaId>/seg*.ts + index.m3u8),
-// this module serves those segments DIRECTLY as a rolling live HLS window —
+// this module serves those segments DIRECTLY as a rolling live HLS window â€”
 // no decode, no scale, no encode, no ffmpeg process at all.
 //
 // It is OPT-IN per channel via `ch.presegDirect === true`. If a channel is not
@@ -20,12 +20,13 @@
 
 const fs = require('fs');
 const path = require('path');
+const _sc = require('./sync-cache');   // stat-validated, persisted manifest cache
 
 const PRESEG_JSON = '/var/lib/orion/sf/preseg.json';
 const WINDOW_SEGMENTS = 8;       // segments advertised in the live window (~48s at 6s)
 const REWRITE_MS = 1000;         // how often the rolling manifest is rewritten
 
-// ── preseg.json loader with mtime cache, indexed by source filePath ──────────
+// â”€â”€ preseg.json loader with mtime cache, indexed by source filePath â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 let _dbCache = { mtimeMs: 0, byPath: new Map() };
 function getDb() {
   let st;
@@ -46,11 +47,11 @@ function getDb() {
   return byPath;
 }
 
-// ── parse an episode's preseg index.m3u8 into [{dur, file(abs)}] ──────────────
+// â”€â”€ parse an episode's preseg index.m3u8 into [{dur, file(abs)}] â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function loadEpisodeSegments(hlsDir) {
   const manifest = path.join(hlsDir, 'index.m3u8');
   let text;
-  try { text = fs.readFileSync(manifest, 'utf8'); } catch { return []; }
+  try { text = _sc.readManifest(manifest); } catch { return []; }
   const out = [];
   const lines = text.split('\n');
   let pendingDur = null;
@@ -74,9 +75,9 @@ function loadEpisodeSegments(hlsDir) {
 
 const _itemFile = (it) => it && (it.filePath || it._filePath || (it.path));
 
-// ── build a flat channel timeline across all items, end to end ───────────────
+// â”€â”€ build a flat channel timeline across all items, end to end â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Returns { segs:[{file,dur,t0,episodeStart,itemIdx}], total, maxDur } or null
-// if ANY item is not usable as preseg-direct (→ caller uses ffmpeg fallback).
+// if ANY item is not usable as preseg-direct (â†’ caller uses ffmpeg fallback).
 function buildTimeline(items, byPath) {
   if (!Array.isArray(items) || !items.length) return null;
   const segs = [];
@@ -99,7 +100,7 @@ function buildTimeline(items, byPath) {
   return { segs, total: absT, maxDur };
 }
 
-// ── absolute timeline offset corresponding to item0's inpoint (ip seconds) ───
+// â”€â”€ absolute timeline offset corresponding to item0's inpoint (ip seconds) â”€â”€â”€
 function startOffsetAbs(tl, ip) {
   if (!ip || ip <= 0) return 0;
   let acc = 0;
@@ -108,12 +109,15 @@ function startOffsetAbs(tl, ip) {
     if (acc + s.dur > ip) return s.t0;
     acc += s.dur;
   }
-  return 0; // ip beyond item0 → start at top
+  return 0; // ip beyond item0 â†’ start at top
 }
 
-// ── build the rolling live-window manifest at playback position playbackAbs ──
-// Returns m3u8 string, or null if playbackAbs is past the end (→ regenerate).
-function buildWindowManifest(tl, playbackAbs, listSize) {
+// â”€â”€ build the rolling live-window manifest at playback position playbackAbs â”€â”€
+// Returns m3u8 string, or null if playbackAbs is past the end (â†’ regenerate).
+// st (optional) keeps MEDIA-SEQUENCE / DISCONTINUITY-SEQUENCE monotonic across an Orion restart
+// and across a timeline wrap: the sequence here is an index into the timeline, which otherwise
+// drops back to a small number and looks to a player (ExoPlayer) like a reset playlist.
+function buildWindowManifest(tl, playbackAbs, listSize, st) {
   const segs = tl.segs;
   let i0 = -1;
   for (let i = 0; i < segs.length; i++) {
@@ -121,18 +125,29 @@ function buildWindowManifest(tl, playbackAbs, listSize) {
   }
   if (i0 < 0) return null; // exhausted
 
-  // discontinuity-sequence = episode *transitions* strictly before the window.
+  // discontinuity-sequence = episode transitions up to AND INCLUDING the first window segment
+  // (its DISCONTINUITY tag is not emitted below, so it must be counted here).
   // The timeline's very first segment (index 0) has no preceding content, so its
   // episodeStart is not a transition and must not be counted.
   let discSeq = 0;
-  for (let i = 1; i < i0; i++) if (segs[i].episodeStart) discSeq++;
+  for (let i = 1; i <= i0; i++) if (segs[i].episodeStart) discSeq++;
 
+  let seqOut = i0, discOut = discSeq;
+  if (st) {
+    let jumped = false;
+    if (i0 + st.seqOffset < st.lastSeq) { st.seqOffset = st.lastSeq - i0; jumped = true; }
+    if (discSeq + st.discOffset < st.lastDisc) { st.discOffset = st.lastDisc - discSeq; jumped = true; }
+    // new content follows with no continuity: say so with a discontinuity
+    if (jumped) st.discOffset += 1;
+    seqOut = i0 + st.seqOffset; discOut = discSeq + st.discOffset;
+    st.lastSeq = seqOut; st.lastDisc = discOut;
+  }
   const lines = [
     '#EXTM3U',
     '#EXT-X-VERSION:6',
     `#EXT-X-TARGETDURATION:${Math.max(1, Math.ceil(tl.maxDur))}`,
-    `#EXT-X-MEDIA-SEQUENCE:${i0}`,
-    `#EXT-X-DISCONTINUITY-SEQUENCE:${discSeq}`,
+    `#EXT-X-MEDIA-SEQUENCE:${seqOut}`,
+    `#EXT-X-DISCONTINUITY-SEQUENCE:${discOut}`,
     '#EXT-X-INDEPENDENT-SEGMENTS',
   ];
   const end = Math.min(segs.length, i0 + listSize);
@@ -146,12 +161,12 @@ function buildWindowManifest(tl, playbackAbs, listSize) {
   return lines.join('\n') + '\n';
 }
 
-// ── eligibility probe (used for logging / pre-check) ─────────────────────────
+// â”€â”€ eligibility probe (used for logging / pre-check) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function eligible(items) {
   return !!buildTimeline(items, getDb());
 }
 
-// ── start a virtual (zero-ffmpeg) channel stream ─────────────────────────────
+// â”€â”€ start a virtual (zero-ffmpeg) channel stream â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // opts: { ch, playlist, hlsDir, regenerate() -> freshPlaylist|undefined }
 // Returns a stream object compatible with the engine's `streams` map, or null
 // if the channel is not eligible (caller should fall back to ffmpeg).
@@ -162,6 +177,13 @@ function startVirtual(opts) {
   if (!tl) return null;
 
   try { fs.mkdirSync(hlsDir, { recursive: true }); } catch {}
+  // Carry the sequence numbers over from the manifest of the previous run (an Orion restart).
+  const seqState = { seqOffset: 0, discOffset: 0, lastSeq: -1, lastDisc: -1 };
+  try {
+    const prev = fs.readFileSync(path.join(hlsDir, 'index.m3u8'), 'utf8');
+    const ms = prev.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/), ds = prev.match(/#EXT-X-DISCONTINUITY-SEQUENCE:(\d+)/);
+    if (ms) { seqState.lastSeq = Number(ms[1]) + (prev.match(/#EXTINF/g) || []).length; seqState.lastDisc = ds ? Number(ds[1]) : 0; }
+  } catch {}
   // clear any stale ffmpeg segments/manifest from a previous transcoding run
   try {
     fs.readdirSync(hlsDir)
@@ -195,9 +217,9 @@ function startVirtual(opts) {
 
   const tick = () => {
     const playbackAbs = vstream._startAbs + (Date.now() - vstream.startedAt) / 1000;
-    const man = buildWindowManifest(vstream._tl, playbackAbs, WINDOW_SEGMENTS);
+    const man = buildWindowManifest(vstream._tl, playbackAbs, WINDOW_SEGMENTS, seqState);
     if (man === null) {
-      // reached end of timeline — regenerate playlist and rebuild
+      // reached end of timeline â€” regenerate playlist and rebuild
       let fresh;
       try { fresh = regenerate && regenerate(); } catch {}
       const ntl = fresh ? buildTimeline(fresh.items, getDb()) : null;

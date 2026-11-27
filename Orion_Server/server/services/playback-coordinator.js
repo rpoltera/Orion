@@ -154,6 +154,36 @@ class PlaybackCoordinator {
     return this.claims.delete(key);
   }
 
+  // [PHASE0-OBSERVE] Log-only NVENC accounting for spawn paths that bypass the
+  // claim system (playout scheduled channels, streamforge live). Never denies;
+  // it only records and warns when total encoder load exceeds the budget, so we
+  // can confirm oversubscription on the single P4 before enforcing anything.
+  noteEncoderStart(kind) {
+    if (!this._observed) { this._observed = new Map(); this._obsSeq = 0; }
+    const token = 'obs:' + (++this._obsSeq);
+    this._observed.set(token, { kind: kind || 'unknown', since: Date.now() });
+    this._logEncoderLoad(kind, 'start');
+    return token;
+  }
+
+  noteEncoderEnd(token) {
+    if (this._observed && this._observed.delete(token)) this._logEncoderLoad('', 'end');
+  }
+
+  _logEncoderLoad(kind, ev) {
+    try {
+      const claims = [...this.claims.values()].filter(c => c.requiresEncoder).length;
+      const observed = this._observed ? this._observed.size : 0;
+      const total = claims + observed;
+      const cap = this.limits().maxConcurrent;
+      if (total > cap) {
+        console.warn('[GPU/observe] NVENC load ' + total + ' > budget ' + cap +
+          ' (claims=' + claims + ' observed=' + observed + ')' +
+          (kind ? ' [' + ev + ' ' + kind + ']' : ''));
+      }
+    } catch (_) {}
+  }
+
   status() {
     const limits = this.limits();
     const claims = [...this.claims.values()].map(claim => ({ ...claim }));

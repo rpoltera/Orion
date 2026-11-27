@@ -11,29 +11,32 @@ const express = require('express');
 const path    = require('path');
 const fs      = require('fs');
 const ffmpeg  = require('fluent-ffmpeg');
+const { isDiscImage, probeDiscImage } = require('../services/disc-image');
 
 const RATING_ORDER = ['G','TV-G','TV-Y','TV-Y7','PG','TV-PG','PG-13','TV-14','R','TV-MA','NC-17','NR','UNRATED'];
 function getRatingRank(r) { const i = RATING_ORDER.indexOf((r||'').toUpperCase().trim()); return i === -1 ? 99 : i; }
 
 // Find local poster/fanart/clearlogo files — uses a directory cache for speed on NAS
+// ORION_MUSIC_FOLDER_ART_CASE_FIX
 const _imgDirCache = new Map();
-function findLocalImages(filePath) {
+function findLocalImages(filePath, mediaType) {
   const episodeDir = path.dirname(filePath);
   const showDir    = path.dirname(episodeDir);
   const results    = { poster: null, fanart: null, clearlogo: null };
-  const POSTER_NAMES    = ['poster.jpg','poster.png','folder.jpg','folder.png','cover.jpg','cover.png'];
+  const POSTER_NAMES    = ['poster.jpg','poster.jpeg','poster.png','folder.jpg','folder.jpeg','folder.png','cover.jpg','cover.jpeg','cover.png','front.jpg','front.jpeg','front.png'];
   const FANART_NAMES    = ['fanart.jpg','fanart.png','backdrop.jpg','backdrop.png','background.jpg'];
   const CLEARLOGO_NAMES = ['clearlogo.png','clearlogo.jpg','logo.png','logo.jpg'];
   const readDir = (d) => {
     if (_imgDirCache.has(d)) return _imgDirCache.get(d);
-    try { const s = new Set(fs.readdirSync(d).map(f => f.toLowerCase())); _imgDirCache.set(d, s); return s; }
-    catch(e) { _imgDirCache.set(d, new Set()); return new Set(); }
+    try { const s = new Map(fs.readdirSync(d).map(f => [f.toLowerCase(), f])); _imgDirCache.set(d, s); return s; }
+    catch(e) { _imgDirCache.set(d, new Map()); return new Map(); }
   };
-  for (const dir of [showDir, episodeDir]) {
+  const imageDirs = mediaType === 'music' ? [episodeDir] : [showDir, episodeDir];
+  for (const dir of imageDirs) {
     const files = readDir(dir);
-    if (!results.poster)    { for (const n of POSTER_NAMES)    { if (files.has(n)) { results.poster    = path.join(dir, n); break; } } }
-    if (!results.fanart)    { for (const n of FANART_NAMES)    { if (files.has(n)) { results.fanart    = path.join(dir, n); break; } } }
-    if (!results.clearlogo) { for (const n of CLEARLOGO_NAMES) { if (files.has(n)) { results.clearlogo = path.join(dir, n); break; } } }
+    if (!results.poster)    { for (const n of POSTER_NAMES)    { const actual = files.get(n); if (actual) { results.poster = path.join(dir, actual); break; } } }
+    if (!results.fanart)    { for (const n of FANART_NAMES)    { const actual = files.get(n); if (actual) { results.fanart = path.join(dir, actual); break; } } }
+    if (!results.clearlogo) { for (const n of CLEARLOGO_NAMES) { const actual = files.get(n); if (actual) { results.clearlogo = path.join(dir, actual); break; } } }
     if (results.poster && results.fanart && results.clearlogo) break;
   }
   return results;
@@ -103,6 +106,10 @@ module.exports = function scannerRoutes({ db, io, saveDB, rebuildIndex, scanDire
       setImmediate(async () => {
         try {
           const newItems = [];
+          const enriched = [];
+          // ORION_REBUILD_MUSIC_AS_INDIVIDUAL_TRACKS
+          const scannedMusic = [];
+          let completedMusicRoots = 0;
           for (const p of validPaths) {
             try {
               io.emit('scan:progress', { status: `Scanning "${path.basename(p)}"...`, count: 0 });
@@ -112,34 +119,85 @@ module.exports = function scannerRoutes({ db, io, saveDB, rebuildIndex, scanDire
                 findLocalImages,
                 findLocalMetadata,
               });
+              if (type === 'music') {
+                scannedMusic.push(...scanned);
+                completedMusicRoots++;
+              }
+
+              // ORION_ALBUM_FOLDER_ART_V1
+              if (type === 'music') {
+                const albumCovers = new Map();
+                for (const item of scanned) {
+                  if (!item.filePath) continue;
+                  const dir = path.dirname(item.filePath);
+                  if (!albumCovers.has(dir)) {
+                    let cover = null;
+                    try {
+                      const images = fs.readdirSync(dir, { withFileTypes: true })
+                        .filter(e => e.isFile() && /\.(jpg|jpeg|png|webp)$/i.test(e.name))
+                        .map(e => e.name);
+                      const preferred = [
+                        'cover.jpg','cover.jpeg','cover.png',
+                        'folder.jpg','folder.jpeg','folder.png',
+                        'front.jpg','front.jpeg','front.png',
+                        'poster.jpg','poster.jpeg','poster.png'
+                      ];
+                      for (const name of preferred) {
+                        cover = images.find(n => n.toLowerCase() === name);
+                        if (cover) break;
+                      }
+                      const candidates = images.filter(n =>
+                        !/(back|fanart|background|booklet|disc|clearlogo|logo)/i.test(n)
+                      );
+                      if (!cover && candidates.length === 1) cover = candidates[0];
+                    } catch {}
+                    albumCovers.set(dir, cover ? path.join(dir, cover) : null);
+                  }
+                  const cover = albumCovers.get(dir);
+                  if (cover) item.thumbnail = '/api/localimage?path=' + encodeURIComponent(cover);
+                }
+              }
               const existingByPath = new Map((db[type] || []).map(i => [i.filePath, i]));
               const fresh = scanned.filter(i => !existingByPath.has(i.filePath));
-              // A rescan should improve an existing music-video library too,
-              // not only add newly copied files. This safely fills fields
-              // derived from the filename/folder without overwriting richer
-              // metadata that was already fetched or entered by the user.
-              const enriched = [];
-              if (type === 'musicVideos') {
+              // ORION_EXISTING_MUSIC_TAG_REFRESH
+              // Rescans refresh tags and artwork on existing records without duplicates.
+              if (type === 'music' || type === 'musicVideos') {
                 for (const scannedItem of scanned) {
                   const existingItem = existingByPath.get(scannedItem.filePath);
                   if (!existingItem) continue;
                   let changed = false;
-                  if (!existingItem.artist && scannedItem.artist) {
-                    existingItem.artist = scannedItem.artist;
-                    changed = true;
+                  const fields = type === 'music'
+                    ? ['title','artist','album','albumArtist','year','trackNumber','discNumber','thumbnail']
+                    : ['title','artist','album','year','genres','thumbnail'];
+                  for (const field of fields) {
+                    const value = scannedItem[field];
+                    if (value !== undefined && value !== null && value !== '' && existingItem[field] !== value) {
+                      existingItem[field] = value;
+                      changed = true;
+                    }
                   }
-                  if (!existingItem.genres?.length && scannedItem.genres?.length) {
+                  if (type === 'music') {
+                    const genres = Array.isArray(scannedItem.genres)
+                      ? scannedItem.genres
+                      : [];
+                    if (JSON.stringify(existingItem.genres) !== JSON.stringify(genres)) {
+                      existingItem.genres = [...genres];
+                      changed = true;
+                    }
+                    const genre = genres.join(', ') || null;
+                    if (existingItem.genre !== genre) {
+                      existingItem.genre = genre;
+                      changed = true;
+                    }
+                  } else if ((!existingItem.genres?.length) && scannedItem.genres?.length) {
                     existingItem.genres = scannedItem.genres;
                     changed = true;
                   }
-                  if ((!existingItem.title || existingItem.title === existingItem.fileName?.replace(/\.[^.]+$/, '')) && scannedItem.title) {
-                    existingItem.title = scannedItem.title;
+                  if (type === 'music' && existingItem.metadataFetched !== true) {
+                    existingItem.metadataFetched = true;
                     changed = true;
                   }
-                  if (changed) {
-                    existingItem.metadataFetched = false;
-                    enriched.push(existingItem);
-                  }
+                  if (changed) enriched.push(existingItem);
                 }
               }
               const now = new Date().toISOString();
@@ -150,8 +208,67 @@ module.exports = function scannerRoutes({ db, io, saveDB, rebuildIndex, scanDire
             } catch (e) { console.error(`[Scan] Error scanning ${p}:`, e.message); }
           }
 
-          if (!db[type]) db[type] = [];
-          db[type] = deduplicateMedia([...db[type], ...newItems]);
+            if (type === 'music') {
+              if (completedMusicRoots !== validPaths.length) {
+                throw new Error(`Music rebuild stopped: scanned ${completedMusicRoots} of ${validPaths.length} roots`);
+              }
+
+              const previousByPath = new Map();
+              for (const oldItem of (db.music || [])) {
+                if (oldItem?.filePath) previousByPath.set(path.resolve(oldItem.filePath), oldItem);
+                for (const version of (oldItem?.versions || [])) {
+                  if (!version?.filePath) continue;
+                  previousByPath.set(path.resolve(version.filePath), {
+                    ...oldItem,
+                    id: version.id || oldItem.id,
+                    filePath: version.filePath,
+                    fileName: version.fileName || path.basename(version.filePath),
+                  });
+                }
+              }
+
+              const rebuiltByPath = new Map();
+              const stateFields = [
+                'playCount', 'lastPlayed', 'lastPlayedAt', 'favorite',
+                'isFavorite', 'progress', 'resumePosition', 'datePlayed'
+              ];
+
+              for (const scannedItem of scannedMusic) {
+                if (!scannedItem?.filePath) continue;
+                const resolvedPath = path.resolve(scannedItem.filePath);
+                try {
+                  if (!fs.statSync(resolvedPath).isFile()) continue;
+                } catch { continue; }
+                if (rebuiltByPath.has(resolvedPath)) continue;
+
+                const previous = previousByPath.get(resolvedPath);
+                if (previous?.id) scannedItem.id = previous.id;
+                for (const field of stateFields) {
+                  if (previous?.[field] !== undefined) scannedItem[field] = previous[field];
+                }
+
+                scannedItem.genres = Array.isArray(scannedItem.genres)
+                  ? scannedItem.genres
+                  : [];
+                scannedItem.genre = scannedItem.genres.join(', ') || null;
+                scannedItem.metadataFetched = true;
+                scannedItem.versions = [{
+                  filePath: scannedItem.filePath,
+                  fileName: scannedItem.fileName,
+                  size: scannedItem.size,
+                  id: scannedItem.id,
+                  quality: 0,
+                }];
+                rebuiltByPath.set(resolvedPath, scannedItem);
+              }
+
+              const previousCount = (db.music || []).length;
+              db.music = [...rebuiltByPath.values()];
+              console.log(`[Scan] Rebuilt music library: ${db.music.length} individual tracks (previously ${previousCount} cards)`);
+            } else {
+              if (!db[type]) db[type] = [];
+              db[type] = deduplicateMedia([...db[type], ...newItems]);
+            }
           if (type === 'movies' && buildVersionsMap) buildVersionsMap(db.movies);
 
           if (!db.libraryPaths[type]) db.libraryPaths[type] = [];
@@ -163,7 +280,7 @@ module.exports = function scannerRoutes({ db, io, saveDB, rebuildIndex, scanDire
           rebuildIndex(type);
           io.emit('library:updated', { type, count: newItems.length });
           io.emit('scan:complete', { type, added: newItems.length, total: db[type].length });
-          if (queueMetadata) queueMetadata([...newItems, ...enriched], type);
+          if (queueMetadata && type !== 'music') queueMetadata([...newItems, ...enriched], type);
         } catch (err) {
           console.error('[Scan] Fatal error:', err.message);
           io.emit('scan:error', { error: err.message });
@@ -281,7 +398,7 @@ module.exports = function scannerRoutes({ db, io, saveDB, rebuildIndex, scanDire
         return item.filePath;
       })();
 
-      ffmpeg.ffprobe(resolved, (err, meta) => {
+      const onProbe = (err, meta) => {
         if (err) { probeState.errors++; probeState.done++; return resolve(); }
         try {
           const streams = meta.streams || [];
@@ -299,7 +416,12 @@ module.exports = function scannerRoutes({ db, io, saveDB, rebuildIndex, scanDire
         } catch {}
         probeState.done++;
         resolve();
-      });
+      };
+      if (isDiscImage(resolved)) {
+        probeDiscImage(resolved).then(disc => onProbe(null, disc.metadata), onProbe);
+      } else {
+        ffmpeg.ffprobe(resolved, onProbe);
+      }
     });
 
     (async () => {

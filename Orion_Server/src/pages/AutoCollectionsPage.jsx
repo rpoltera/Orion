@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../contexts/AppContext';
+import HolidayCollectionsSettings from '../components/HolidayCollectionsSettings';
 import {
   Zap, Plus, Trash2, RefreshCw, Film, Tv, Star,
   Calendar, Tag, Clock, ChevronDown,
@@ -92,6 +93,7 @@ export default function AutoCollectionsPage() {
   const TABS = [
     { id: 'collections', label: '📚 Collections' },
     { id: 'auto',        label: '⚡ Auto-Build'  },
+    { id: 'holidays',    label: '📁 Holidays' },
     { id: 'overlays',    label: '🏷 Overlays'    },
     { id: 'schedule',    label: '🕐 Schedule'    },
   ];
@@ -231,7 +233,6 @@ export default function AutoCollectionsPage() {
     { key: 'byRating',   label: 'Top Rated',    desc: 'Top 100, Top 250, etc.', icon: '⭐' },
     { key: 'byDirector', label: 'By Director',  desc: 'Group by director name', icon: '🎬' },
     { key: 'byActor',    label: 'By Actor',     desc: 'Group by main cast member', icon: '🎭' },
-    { key: 'byHoliday',  label: 'Holiday Collections', desc: "Christmas, Halloween, Valentine's Day etc.", icon: '🎄' },
     { key: 'byBirthday', label: 'Celebrity Birthdays', desc: 'Titles starring actors born this month', icon: '🎂' },
   ];
 
@@ -314,6 +315,8 @@ export default function AutoCollectionsPage() {
       </div>
 
       <div style={{ padding: '0 48px 48px' }}>
+
+        {tab === 'holidays' && <HolidayCollectionsSettings onChange={() => { fetchCollections(); fetchConfig(); }} />}
 
         {/* ── Collections Tab ────────────────────────────────────────────── */}
         {tab === 'collections' && (

@@ -7,6 +7,7 @@
 const express = require('express');
 const path    = require('path');
 const fs      = require('fs');
+const https   = require('https');
 const ffmpeg  = require('fluent-ffmpeg');
 const { PassThrough } = require('stream');
 const orionAuth = require('../auth');
@@ -42,6 +43,7 @@ const GRAVEYARD_TTL = 15000; // free GPU resources faster
 
 // Fast codec probe cache — avoids re-probing the same file
 const _probeCache = new Map();
+const _networkLogoCache = new Map();
 const PROBE_CACHE_TTL = 60 * 60 * 1000; // 60 minutes — files don't change codec mid-session
 
 function probeFileCodecs(filePath) {
@@ -91,7 +93,6 @@ function acquirePoolSlot(filePath) {
 function releasePoolSlot(pool) { if (pool && _poolReads[pool] > 0) _poolReads[pool]--; }
 
 module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig, getEncoder, playbackCoordinator }) {
-
   const router = express.Router();
 
   const HLS_QUALITIES = new Set(['4k', '1080p', '720p', '480p', '360p', 'source']);
@@ -152,8 +153,82 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     return itemVisibleToUser(db, record.item, record.type, user, access);
   }
 
+  const _folderArtworkCache = new Map();
+
+  function artworkFolders(item) {
+    const filePath = String(item?.filePath || item?.path || item?.mediaPath || item?.file || '');
+    if (!filePath) return [];
+    const mediaDir = path.dirname(filePath);
+    const folders = [mediaDir];
+    if (/season|series|disc|^s\d+/i.test(path.basename(mediaDir))) folders.push(path.dirname(mediaDir));
+    return [...new Set(folders)];
+  }
+
+  function findFolderArtworkV5(item) {
+    const folders = artworkFolders(item);
+    if (!folders.length) return '';
+    const mediaPath = String(item?.filePath || item?.path || item?.mediaPath || item?.file || '');
+    const cacheKey = mediaPath || folders.join('|');
+    if (_folderArtworkCache.has(cacheKey)) return _folderArtworkCache.get(cacheKey);
+
+    const mediaStem = path.basename(mediaPath, path.extname(mediaPath));
+    for (const folder of folders) {
+      try {
+        const files = fs.readdirSync(folder);
+        const byLowerName = new Map(files.map(name => [name.toLowerCase(), name]));
+        const folderName = path.basename(folder);
+        const wanted = [
+          `${mediaStem}.jpg`, `${mediaStem}.jpeg`, `${mediaStem}.png`, `${mediaStem}.webp`,
+          'poster.jpg', 'poster.jpeg', 'poster.png', 'poster.webp',
+          'folder.jpg', 'folder.jpeg', 'folder.png', 'folder.webp',
+          `${folderName}.jpg`, `${folderName}.jpeg`, `${folderName}.png`, `${folderName}.webp`,
+          `${mediaStem}-poster.jpg`, `${folderName}-poster.jpg`,
+          'cover.jpg', 'cover.jpeg', 'cover.png', 'cover.webp',
+          'movie.jpg', 'movie.png', 'tvshow.jpg', 'tvshow.png',
+          'fanart.jpg', 'fanart.jpeg', 'fanart.png', 'fanart.webp',
+        ];
+        for (const requested of wanted) {
+          const actual = byLowerName.get(requested.toLowerCase());
+          if (!actual) continue;
+          const imagePath = path.join(folder, actual);
+          if (fs.statSync(imagePath).isFile()) {
+            _folderArtworkCache.set(cacheKey, imagePath);
+            return imagePath;
+          }
+        }
+      } catch {}
+    }
+    _folderArtworkCache.set(cacheKey, '');
+    return '';
+  }
+
+  function suppliedLocalArtwork(item) {
+    const supplied = item?.thumbnail || item?.poster || item?.backdrop || item?.logo || '';
+    if (!supplied || /^https?:\/\//i.test(String(supplied)) || String(supplied).startsWith('/api/')) return '';
+    const value = String(supplied);
+    try {
+      if (path.isAbsolute(value) && fs.statSync(value).isFile()) return value;
+      for (const folder of artworkFolders(item)) {
+        const candidate = path.join(folder, value);
+        if (fs.statSync(candidate).isFile()) return candidate;
+      }
+    } catch {}
+    return '';
+  }
+
   function safeImage(item) {
-    return item?.thumbnail || item?.poster || item?.backdrop || item?.logo || '';
+    const localArtwork = findFolderArtworkV5(item) || suppliedLocalArtwork(item);
+    if (localArtwork && item?.id !== undefined && item?.id !== null) {
+      return `/api/roku/artwork/${encodeURIComponent(String(item.id))}?v=5`;
+    }
+    const supplied = item?.thumbnail || item?.poster || item?.backdrop || item?.logo || '';
+    const value = String(supplied || '');
+    if (/^https?:\/\//i.test(value) || value.startsWith('/api/')) return value;
+    return '';
+  }
+
+  function safeDescription(item) {
+    return String(item?.overview || item?.description || item?.summary || item?.plot || '').trim();
   }
 
   function displayEpisodeTitle(item) {
@@ -175,6 +250,7 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       subtitle: isEpisode ? (item.seriesTitle || item.showName || '') : (item.artist || item.year || item.group || ''),
       thumbnail: safeImage(item),
       backdrop: item.backdrop || '',
+      description: safeDescription(item),
       year: item.year || null,
       rating: item.contentRating || '',
       kind: itemKind,
@@ -200,6 +276,7 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
         subtitle: `${entries.length} episode${entries.length === 1 ? '' : 's'}`,
         thumbnail: safeImage(first),
         backdrop: first.backdrop || '',
+        description: safeDescription(first),
         kind: 'show',
         section: 'tvShows',
       };
@@ -225,6 +302,149 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       .sort((a, b) => a.title.localeCompare(b.title));
   }
 
+
+
+  function itemNetworks(item) {
+    const values = [
+      item?.network, item?.networks, item?.studio, item?.studios,
+      item?.productionCompany, item?.productionCompanies,
+      item?.publisher, item?.label,
+    ];
+    const names = [];
+    for (const value of values) {
+      const entries = Array.isArray(value) ? value : [value];
+      for (const entry of entries) {
+        const name = String(entry?.name || entry?.title || entry || '').trim();
+        if (name && !names.some(existing => existing.toLowerCase() === name.toLowerCase())) names.push(name);
+      }
+    }
+
+    const mediaPath = String(item?.filePath || item?.path || item?.mediaPath || item?.file || '');
+    if (mediaPath) {
+      const folder = path.dirname(mediaPath);
+      const stem = path.basename(mediaPath, path.extname(mediaPath));
+      const candidates = [
+        path.join(folder, `${stem}.nfo`),
+        path.join(folder, 'movie.nfo'),
+        path.join(folder, 'tvshow.nfo'),
+        path.join(path.dirname(folder), 'tvshow.nfo'),
+      ];
+      for (const nfoPath of candidates) {
+        try {
+          if (!fs.existsSync(nfoPath)) continue;
+          const xml = fs.readFileSync(nfoPath, 'utf8');
+          const pattern = /<(?:studio|network|productioncompany)>\s*([^<]+?)\s*<\/(?:studio|network|productioncompany)>/gi;
+          let match;
+          while ((match = pattern.exec(xml)) !== null) {
+            const name = String(match[1] || '').trim();
+            if (name && !names.some(existing => existing.toLowerCase() === name.toLowerCase())) names.push(name);
+          }
+        } catch {}
+      }
+    }
+    return names;
+  }
+
+  function normalizeNetworkLogo(value) {
+    const logo = String(value || '').trim();
+    if (!logo) return '';
+    if (/^https?:\/\//i.test(logo) || logo.startsWith('/api/')) return logo;
+    if (logo.startsWith('/')) return `https://image.tmdb.org/t/p/w300${logo}`;
+    return '';
+  }
+
+  function itemNetworkLogoHints(item) {
+    const hints = new Map();
+    const values = [
+      item?.network, item?.networks, item?.studio, item?.studios,
+      item?.productionCompany, item?.productionCompanies,
+      item?.publisher, item?.label,
+    ];
+    for (const value of values) {
+      for (const entry of Array.isArray(value) ? value : [value]) {
+        if (!entry || typeof entry !== 'object') continue;
+        const name = String(entry.name || entry.title || '').trim();
+        const logo = normalizeNetworkLogo(
+          entry.logo_path || entry.logoPath || entry.logo || entry.thumbnail || entry.image
+        );
+        if (name && logo) hints.set(name.toLowerCase(), logo);
+      }
+    }
+    return hints;
+  }
+
+  function getJson(url, timeoutMs = 3500) {
+    return new Promise((resolve, reject) => {
+      const request = https.get(url, { headers: { Accept: 'application/json' } }, response => {
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          response.resume();
+          reject(new Error(`HTTP ${response.statusCode}`));
+          return;
+        }
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', chunk => { body += chunk; });
+        response.on('end', () => {
+          try { resolve(JSON.parse(body)); } catch (error) { reject(error); }
+        });
+      });
+      request.setTimeout(timeoutMs, () => request.destroy(new Error('request timeout')));
+      request.on('error', reject);
+    });
+  }
+
+  async function lookupNetworkLogo(name) {
+    const cacheKey = String(name || '').trim().toLowerCase();
+    if (!cacheKey) return '';
+    if (_networkLogoCache.has(cacheKey)) return _networkLogoCache.get(cacheKey);
+
+    const apiKey = String(getConfig()?.tmdbApiKey || '').trim();
+    if (!apiKey) {
+      _networkLogoCache.set(cacheKey, '');
+      return '';
+    }
+
+    let logo = '';
+    try {
+      const url = 'https://api.themoviedb.org/3/search/company'
+        + `?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(name)}&page=1`;
+      const data = await getJson(url);
+      const results = Array.isArray(data?.results) ? data.results : [];
+      const exact = results.find(result => result?.logo_path
+        && String(result.name || '').trim().toLowerCase() === cacheKey);
+      const match = exact || results.find(result => result?.logo_path);
+      logo = match?.logo_path ? `https://image.tmdb.org/t/p/w300${match.logo_path}` : '';
+    } catch (_) {}
+    _networkLogoCache.set(cacheKey, logo);
+    return logo;
+  }
+
+  async function networkCards(type, records) {
+    const counts = new Map();
+    for (const record of records) {
+      const logoHints = itemNetworkLogoHints(record.item);
+      for (const name of itemNetworks(record.item)) {
+        const key = name.toLowerCase();
+        const current = counts.get(key) || { name, count: 0, thumbnail: '' };
+        current.count += 1;
+        if (!current.thumbnail && logoHints.has(key)) current.thumbnail = logoHints.get(key);
+        counts.set(key, current);
+      }
+    }
+    const entries = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name));
+    await Promise.all(entries.slice(0, 40).map(async entry => {
+      if (!entry.thumbnail) entry.thumbnail = await lookupNetworkLogo(entry.name);
+    }));
+    return entries.map(({ name, count, thumbnail }) => ({
+      id: `network:${type}:${name}`,
+      title: name,
+      subtitle: `${count} title${count === 1 ? '' : 's'}`,
+      thumbnail,
+      kind: 'network',
+      section: `network:${type}:${name}`,
+    }));
+  }
+
   function rokuThemes() {
     try {
       const builtin = Object.values(require('../themes').themes || {});
@@ -240,10 +460,11 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     }
   }
 
-  function startLibraryHls(item, {
+  async function startLibraryHls(item, {
     quality = 'source',
     audioTrack = 0,
     seekTime = 0,
+    volumeLeveling = false,
   } = {}) {
     if (!item?.filePath) {
       const error = new Error('Media file is unavailable');
@@ -256,13 +477,14 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       throw error;
     }
     const selectedQuality = HLS_QUALITIES.has(quality) ? quality : 'source';
-    const sessionId = HLS.beginSession(
+    const sessionId = await HLS.beginSession(
       item.filePath,
       selectedQuality,
       Math.max(0, Number.parseInt(audioTrack, 10) || 0),
       Math.max(0, Number.parseFloat(seekTime) || 0),
       item.videoCodec || null,
       item.audioCodec || null,
+      volumeLeveling === true,
     );
     return {
       sessionId,
@@ -374,7 +596,7 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     const item = findVideoItem(req.body?.mediaId);
     if (!item) return res.status(404).json({ error: 'Media not found' });
     try {
-      const playback = startLibraryHls(item, req.body || {});
+      const playback = await startLibraryHls(item, req.body || {});
       // Waiting only for the first playable segment prevents hls.js from
       // receiving an initial 404 and entering its retry back-off.  The
       // response stays bounded, so an unusually slow or failing source still
@@ -399,19 +621,21 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       const item = findVideoItem(mediaId);
       if (!item) return res.status(404).json({ error: 'Media not found' });
       try {
-        return res.json({ ok: true, ...startLibraryHls(item, { quality, audioTrack, seekTime }) });
+        return res.json({ ok: true, ...await startLibraryHls(item, { quality, audioTrack, seekTime }) });
       } catch (error) {
         return playbackError(res, error);
       }
     }
     if (!filePath) return res.status(400).json({ error: 'filePath required' });
+    // Security: only allow media paths (same allowlist as /stream)
+    if (!['/mnt/', '/var/lib/orion/'].some(p => String(filePath).startsWith(p))) return res.status(403).json({ error: 'Path not allowed' });
     try {
       let vCodec = videoCodec, aCodec = audioCodec;
       if (!vCodec || !aCodec) {
         const item = [...db.movies, ...db.tvShows].find(m => m.filePath === filePath);
         if (item) { vCodec = vCodec||item.videoCodec||null; aCodec = aCodec||item.audioCodec||null; }
       }
-      const sessionId = HLS.beginSession(filePath, quality, audioTrack, seekTime, vCodec, aCodec);
+      const sessionId = await HLS.beginSession(filePath, quality, audioTrack, seekTime, vCodec, aCodec);
       res.json({ ok: true, sessionId, playlistUrl: `/api/hls/${sessionId}/index.m3u8`, ready: false, qualities: Object.keys(HLS.QUALITY_TIERS||QUALITY_TIERS) });
     } catch(e) { return playbackError(res, e); }
   });
@@ -429,6 +653,7 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
 
   router.get('/hls/:sessionId/:segment', (req, res) => {
     const { sessionId, segment } = req.params;
+    if (path.basename(segment) !== segment || segment.includes('..')) return res.status(400).end();
     if (!segment.endsWith('.ts') && !segment.endsWith('.m3u8')) return res.status(400).end();
     if (segment.endsWith('.m3u8')) {
       const playlist = HLS.getPlaylist(sessionId);
@@ -458,6 +683,66 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
   // Roku gets a purpose-built, access-filtered catalogue rather than trying to
   // recreate Orion's database rules on a television.  These endpoints always
   // require a signed-in profile even when normal Orion GETs are public.
+  const _rokuArtworkJobs = new Map();
+
+  function rokuCompatibleArtwork(imagePath) {
+    const stat = fs.statSync(imagePath);
+    const key = require('crypto').createHash('sha1')
+      .update(`roku-v5:${imagePath}:${stat.size}:${stat.mtimeMs}`)
+      .digest('hex');
+    const cacheDir = path.join(require('os').tmpdir(), 'orion-roku-artwork');
+    const outputPath = path.join(cacheDir, `${key}.jpg`);
+    if (fs.existsSync(outputPath)) return Promise.resolve(outputPath);
+    if (_rokuArtworkJobs.has(key)) return _rokuArtworkJobs.get(key);
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const tempPath = path.join(cacheDir, `${key}.${process.pid}.tmp.jpg`);
+    const job = new Promise((resolve, reject) => {
+      ffmpeg(imagePath)
+        .outputOptions(['-frames:v 1', '-vf scale=300:-2', '-q:v 3', '-pix_fmt yuvj420p'])
+        .format('mjpeg')
+        .on('end', () => {
+          try {
+            fs.renameSync(tempPath, outputPath);
+            resolve(outputPath);
+          } catch (error) {
+            reject(error);
+          }
+        })
+        .on('error', error => {
+          try { fs.unlinkSync(tempPath); } catch {}
+          reject(error);
+        })
+        .save(tempPath);
+    }).finally(() => _rokuArtworkJobs.delete(key));
+    _rokuArtworkJobs.set(key, job);
+    return job;
+  }
+
+  router.get('/roku/artwork/:mediaId', async (req, res) => {
+    const identity = requireRokuUser(req, res);
+    if (!identity) return;
+    const record = mediaRecord(req.params.mediaId);
+    if (!record || !recordVisibleToUser(record, identity.user, identity.access)) {
+      return res.status(404).end();
+    }
+    const imagePath = findFolderArtworkV5(record.item) || suppliedLocalArtwork(record.item);
+    if (!imagePath || !/\.(jpe?g|png|webp)$/i.test(imagePath)) return res.status(404).end();
+    try {
+      if (!fs.statSync(imagePath).isFile()) return res.status(404).end();
+    } catch {
+      return res.status(404).end();
+    }
+    try {
+      const convertedPath = await rokuCompatibleArtwork(imagePath);
+      res.type('image/jpeg');
+      res.set('Cache-Control', 'private, max-age=86400');
+      return res.sendFile(path.resolve(convertedPath));
+    } catch (error) {
+      console.error('[Roku Artwork] Conversion failed:', imagePath, error.message);
+      return res.status(500).end();
+    }
+  });
+
   router.get('/roku/users', (_, res) => {
     const users = (db.users || []).map(user => ({
       id: user.id,
@@ -468,6 +753,137 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     }));
     res.set('Cache-Control', 'no-store').json({ users });
   });
+
+  // Older Orion installs can serve the other Home shelves without the holiday service.
+  const holidayServiceFile = path.join(__dirname, '../services/holiday-collections.js');
+  const holidaySettings = fs.existsSync(holidayServiceFile) ? require(holidayServiceFile).holidaySettings : null;
+  const homeSections = [
+    ['continueWatching', 'Continue Watching', 'showContinueWatching'],
+    ['holidayCollections', 'Seasonal Collections'],
+    ['recentMovies', 'Recent Movies', 'showRecentMovies', 'movies'],
+    ['tvSeries', 'TV Series', 'showTVSeries', 'tvShows'],
+    ['collections', 'Collections', 'showCollections', 'collections'],
+    ['music', 'Music', 'showMusic', 'music'],
+    ['musicVideos', 'Music Videos', 'showMusicVideos', 'musicVideos'],
+    ['recentlyReleasedMovies', 'Recently Released Movies', 'showRecentlyReleasedMovies'],
+    ['newEpisodes', 'Recently Added Episodes', 'showRecentlyReleasedTV'],
+    ['recommendedMovies', 'Recommended Movies', 'showRecommendations'],
+    ['recommendedShows', 'Recommended Shows', 'showRecommendations'],
+  ];
+
+  const { recommendations } = require('../services/recommendations');
+
+  function configuredHomeRows({ user, config, settings, movies, tvEpisodes, rows, collections }) {
+    const sectionById = new Map(homeSections.map(section => [section[0], section]));
+    const ordered = [];
+    for (const saved of Array.isArray(config.homeLayout) ? config.homeLayout : []) {
+      const section = sectionById.get(saved?.id);
+      if (!section) continue;
+      sectionById.delete(saved.id);
+      ordered.push({ section, visible: saved.visible !== false });
+    }
+    const seasonal = sectionById.get('holidayCollections');
+    if (seasonal && ordered.length) {
+      const after = ordered.findIndex(entry => entry.section[0] === 'continueWatching') + 1;
+      ordered.splice(after, 0, { section: seasonal, visible: true });
+      sectionById.delete('holidayCollections');
+    }
+    for (const section of sectionById.values()) ordered.push({ section, visible: true });
+
+    const rowsById = new Map(rows.map(row => [row.id, row.items]));
+    const now = Date.now();
+    const day = 86400000;
+    const toVideos = records => records.slice(0, 48).map(record =>
+      cardFor(record, 'video', record.type));
+    const newestShows = episodes => {
+      const shows = new Map();
+      for (const { item } of episodes) {
+        const title = item.seriesTitle || item.showName;
+        if (title && !shows.has(title)) shows.set(title, item);
+      }
+      return [...shows].slice(0, 48).map(([title, item]) => ({
+        ...cardFor({ item, type: 'tvShows' }, 'show', 'tvShows'),
+        id: 'show:' + title, title, showName: title, subtitle: item.year || '',
+      }));
+    };
+    // Same picks as the web Home, limited to what this profile may see.
+    const sharedPicks = (type, records) => {
+      const visibleById = new Map(records.map(record => [String(record.item.id), record]));
+      return recommendations(db, type).map(item => visibleById.get(String(item.id))).filter(Boolean);
+    };
+    const getItems = {
+      continueWatching() {
+        const history = db.watchHistory?.[user.id] || {};
+        const weeks = Number(settings.continueWatchingWeeks || settings.continueWatchingWindow) || 16;
+        const cutoff = now - weeks * 7 * day;
+        const limit = Math.min(48, Math.max(1, Number(settings.continueWatchingMax) || 40));
+        return toVideos([...movies, ...tvEpisodes].filter(({ item }) => {
+          const progress = history[item.id];
+          return progress && Number(progress.position) > 30 && Date.parse(progress.lastWatched) >= cutoff &&
+            Number(progress.resumePct || 0) < (Number(settings.watchedThreshold) || 90);
+        }).sort((left, right) => Date.parse(history[right.item.id].lastWatched) -
+          Date.parse(history[left.item.id].lastWatched)).slice(0, limit));
+      },
+      holidayCollections() {
+        if (!holidaySettings || user.collectionProfile?.showHolidayCollections === false ||
+          user.collectionProfile?.hideCollectionTypes?.includes('holiday')) return [];
+        const featured = holidaySettings(config).holidays.filter(holiday => holiday.active);
+        return ['movies', 'tvShows'].flatMap(type => {
+          const records = new Map((type === 'movies' ? movies : tvEpisodes).map(record => [String(record.item.id), record]));
+          return featured.flatMap(holiday => {
+            const id = `holiday-${holiday.id}-${type}`;
+            const collection = collections.find(entry => entry.id === id && entry.generatedBy === 'seasonal-holidays');
+            if (!collection?.mediaIds?.length) return [];
+            const items = [];
+            for (const mediaId of collection.mediaIds) {
+              const record = records.get(String(mediaId));
+              if (!record) continue;
+              items.push(cardFor(record, 'video', type));
+              if (items.length === 48) break;
+            }
+            const section = `collection:${id}`;
+            return items.length ? [{ id: section, title: collection.name || 'Untitled Collection', section, items }] : [];
+          });
+        });
+      },
+      collections() {
+        return collections.filter(collection => collection.type !== 'holiday').slice(0, 48).map(collectionCard);
+      },
+      recentlyReleasedMovies() {
+        const days = Number(settings.recentlyReleasedDays) || 90;
+        const cutoff = new Date(now - days * day).toISOString().slice(0, 10);
+        return toVideos(movies.filter(({ item }) => item.releaseDate >= cutoff)
+          .sort((a, b) => b.item.releaseDate.localeCompare(a.item.releaseDate)));
+      },
+      newEpisodes() {
+        return newestShows(tvEpisodes.filter(({ item }) => Date.parse(item.addedAt) >= now - 90 * day)
+          .sort((a, b) => Date.parse(b.item.addedAt) - Date.parse(a.item.addedAt)));
+      },
+      recommendedMovies() {
+        return toVideos(sharedPicks('movies', movies).slice(0, 14));
+      },
+      recommendedShows() {
+        return newestShows(sharedPicks('tv', tvEpisodes).slice(0, 14));
+      },
+    };
+
+    return ordered.flatMap(({ section: [id, title, setting, browseSection], visible }) => {
+      if (!visible || (setting && settings[setting] === false)) return [];
+      const items = getItems[id]?.() || rowsById.get(browseSection) || [];
+      if (id === 'holidayCollections') return items;
+      return items.length ? [{ id, title, section: browseSection || '', items }] : [];
+    });
+  }
+
+  function collectionCard(collection) {
+    const count = (collection.mediaIds || []).length;
+    return {
+      id: String(collection.id || ''), title: collection.name || 'Untitled Collection',
+      subtitle: `${count} title${count === 1 ? '' : 's'}`,
+      thumbnail: collection.thumbnail || collection.poster || '', kind: 'collection',
+      section: `collection:${collection.id}`,
+    };
+  }
 
   router.get('/roku/catalog', (req, res) => {
     const identity = requireRokuUser(req, res);
@@ -482,14 +898,32 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       .filter(record => recordVisibleToUser(record, user, access));
     const musicVideos = (db.musicVideos || []).map(item => ({ item, type: 'musicVideos' }))
       .filter(record => recordVisibleToUser(record, user, access));
-    const collections = (db.collections || [])
-      .filter(collection => collectionVisibleToUser(collection, user, access))
-      .map(collection => ({
-        id: String(collection.id || ''), title: collection.name || 'Untitled Collection',
-        subtitle: `${(collection.mediaIds || []).length} title${(collection.mediaIds || []).length === 1 ? '' : 's'}`,
-        thumbnail: collection.thumbnail || collection.poster || '', kind: 'collection',
-        section: `collection:${collection.id}`,
-      }));
+    const visibleCollections = (db.collections || [])
+      .filter(collection => collectionVisibleToUser(collection, user, access));
+    const userCard = { id: user.id, name: user.name, avatar: user.avatar || '👤', role: user.role || 'user', maxRating: user.maxRating || null };
+    const shows = showCards(tvEpisodes.map(record => record.item));
+    const libraryRows = [
+      { id: 'movies', title: `Movies · ${movies.length}`, kind: 'video', section: 'movies', items: movies.slice(0, 48).map(record => cardFor(record, 'video', 'movies')) },
+      { id: 'tvShows', title: `TV Shows · ${shows.length}`, kind: 'show', section: 'tvShows', items: shows.slice(0, 48) },
+      { id: 'music', title: `Music · ${music.length}`, kind: 'music', section: 'music', items: music.slice(0, 48).map(record => cardFor(record, 'music', 'music')) },
+      { id: 'musicVideos', title: `Music Videos · ${musicVideos.length}`, kind: 'video', section: 'musicVideos', items: musicVideos.slice(0, 48).map(record => cardFor(record, 'video', 'musicVideos')) },
+    ];
+    res.set('Cache-Control', 'no-store');
+    if (req.query.home === '1') {
+      const config = getConfig() || {};
+      const savedSettings = require('../config').getSettings?.() || config.settings || {};
+      const settings = { ...savedSettings, ...savedSettings.libSettings };
+      const homeRows = configuredHomeRows({
+        user, config, settings, movies, tvEpisodes, rows: libraryRows, collections: visibleCollections,
+      });
+      const trailerEnabled = settings.showHomeTrailers !== false;
+      const heroRows = trailerEnabled
+        ? homeRows.filter(row => row.section === 'movies' || row.section === 'tvShows').map(row => row.id)
+        : [];
+      return res.json({ user: userCard, home: { rows: homeRows, trailerEnabled, heroRows } });
+    }
+
+    const collections = visibleCollections.map(collectionCard);
     const customLibraries = (db.customLibraries || [])
       .filter(library => customLibraryVisibleToUser(library, user, access, db))
       .map(library => ({
@@ -498,16 +932,12 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
         thumbnail: '', kind: 'section', section: `custom:${library.id}`,
         accentColor: library.color || '', icon: library.icon || '📁',
       }));
-    const shows = showCards(tvEpisodes.map(record => record.item));
     const movieGenres = genreCards('movies', movies);
     const tvGenres = genreCards('tvShows', tvEpisodes);
     const musicGenres = genreCards('music', music);
 
     const rows = [
-      { id: 'movies', title: `Movies · ${movies.length}`, kind: 'video', section: 'movies', items: movies.slice(0, 48).map(record => cardFor(record, 'video', 'movies')) },
-      { id: 'tvShows', title: `TV Shows · ${shows.length}`, kind: 'show', section: 'tvShows', items: shows.slice(0, 48) },
-      { id: 'music', title: `Music · ${music.length}`, kind: 'music', section: 'music', items: music.slice(0, 48).map(record => cardFor(record, 'music', 'music')) },
-      { id: 'musicVideos', title: `Music Videos · ${musicVideos.length}`, kind: 'video', section: 'musicVideos', items: musicVideos.slice(0, 48).map(record => cardFor(record, 'video', 'musicVideos')) },
+      ...libraryRows,
       { id: 'collections', title: `Collections · ${collections.length}`, kind: 'collection', section: 'collections', items: collections.slice(0, 48) },
       { id: 'movieGenres', title: `Movie Categories · ${movieGenres.length}`, kind: 'genre', section: 'genres:movies', items: movieGenres.slice(0, 48) },
       { id: 'tvGenres', title: `TV Categories · ${tvGenres.length}`, kind: 'genre', section: 'genres:tvShows', items: tvGenres.slice(0, 48) },
@@ -516,13 +946,10 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       { id: 'themes', title: 'Server Themes', kind: 'theme', section: 'themes', items: rokuThemes() },
     ].filter(row => row.items.length > 0 || ['collections', 'customLibraries'].includes(row.id));
 
-    res.set('Cache-Control', 'no-store').json({
-      user: { id: user.id, name: user.name, avatar: user.avatar || '👤', role: user.role || 'user', maxRating: user.maxRating || null },
-      rows,
-    });
+    return res.json({ user: userCard, rows });
   });
 
-  router.get('/roku/browse', (req, res) => {
+  router.get('/roku/browse', async (req, res) => {
     const identity = requireRokuUser(req, res);
     if (!identity) return;
     const { user, access } = identity;
@@ -538,6 +965,27 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       items = typeRecords(section).map(record => cardFor(record, kind, section));
     } else if (section === 'tvShows') {
       items = showCards(typeRecords('tvShows').map(record => record.item));
+    } else if (section.startsWith('collections:')) {
+      const type = section.slice('collections:'.length);
+      const visibleIds = new Set(typeRecords(type).map(record => String(record.item?.id || '')));
+      items = (db.collections || [])
+        .filter(collection => collectionVisibleToUser(collection, user, access)
+          && (collection.mediaIds || []).some(id => visibleIds.has(String(id))))
+        .map(collection => ({
+          id: String(collection.id || ''), title: collection.name || 'Untitled Collection',
+          subtitle: `${(collection.mediaIds || []).length} title${(collection.mediaIds || []).length === 1 ? '' : 's'}`,
+          thumbnail: collection.thumbnail || collection.poster || '', kind: 'collection', section: `collection:${collection.id}`,
+        }));
+    } else if (section.startsWith('networks:')) {
+      const type = section.slice('networks:'.length);
+      if (['movies', 'tvShows'].includes(type)) items = await networkCards(type, typeRecords(type));
+    } else if (section.startsWith('network:')) {
+      const [, type, ...networkParts] = section.split(':');
+      const network = networkParts.join(':').toLowerCase();
+      const records = typeRecords(type).filter(record => itemNetworks(record.item).some(value => value.toLowerCase() === network));
+      items = type === 'tvShows'
+        ? showCards(records.map(record => record.item))
+        : records.map(record => cardFor(record, 'video', section));
     } else if (section === 'collections') {
       items = (db.collections || []).filter(collection => collectionVisibleToUser(collection, user, access)).map(collection => ({
         id: String(collection.id || ''), title: collection.name || 'Untitled Collection',
@@ -552,7 +1000,8 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     } else if (section.startsWith('genre:')) {
       const [, type, ...genreParts] = section.split(':');
       const genre = genreParts.join(':');
-      const records = typeRecords(type).filter(record => (record.item.genres || []).some(value => String(value).toLowerCase() === genre.toLowerCase()));
+      const allRecords = typeRecords(type);
+      const records = allRecords.filter(record => (record.item.genres || []).some(value => String(value).toLowerCase() === genre.toLowerCase()));
       items = type === 'tvShows'
         ? showCards(records.map(record => record.item))
         : records.map(record => cardFor(record, type === 'music' ? 'music' : 'video', section));
@@ -577,6 +1026,38 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     items.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
     const total = items.length;
     res.set('Cache-Control', 'no-store').json({ section, page, limit, total, items: items.slice(page * limit, (page + 1) * limit) });
+  });
+
+  // Roku search uses the same server-side visibility rules as every other
+  // Roku endpoint.  The TV never receives items that the signed-in profile
+  // cannot browse or play.
+  router.get('/roku/search', (req, res) => {
+    const identity = requireRokuUser(req, res);
+    if (!identity) return;
+    const { user, access } = identity;
+    const query = String(req.query.query || '').trim().toLowerCase();
+    if (!query) return res.set('Cache-Control', 'no-store').json({ query: '', total: 0, items: [] });
+    const matches = item => [
+      item?.title, item?.name, item?.artist, item?.album,
+      item?.seriesTitle, item?.showName, item?.episodeTitle,
+    ].some(value => String(value || '').toLowerCase().includes(query));
+    const records = type => (db[type] || []).map(item => ({ item, type }))
+      .filter(record => recordVisibleToUser(record, user, access) && matches(record.item));
+    const items = [
+      ...records('movies').map(record => cardFor(record, 'video', 'movies')),
+      ...showCards(records('tvShows').map(record => record.item)),
+      ...records('music').map(record => cardFor(record, 'music', 'music')),
+      ...records('musicVideos').map(record => cardFor(record, 'video', 'musicVideos')),
+      ...(db.collections || [])
+        .filter(collection => collectionVisibleToUser(collection, user, access)
+          && String(collection.name || '').toLowerCase().includes(query))
+        .map(collection => ({
+          id: String(collection.id || ''), title: collection.name || 'Untitled Collection',
+          subtitle: `${(collection.mediaIds || []).length} title${(collection.mediaIds || []).length === 1 ? '' : 's'}`,
+          thumbnail: collection.thumbnail || collection.poster || '', kind: 'collection', section: `collection:${collection.id}`,
+        })),
+    ].sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
+    res.set('Cache-Control', 'no-store').json({ query, total: items.length, items: items.slice(0, 100) });
   });
 
   router.get('/roku/episodes', (req, res) => {
@@ -608,7 +1089,8 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     }
     const quality = HLS_QUALITIES.has(String(req.query.quality || '')) ? req.query.quality : '720p';
     try {
-      const { sessionId } = startLibraryHls(record.item, { quality });
+      const volumeLeveling = req.query.volumeLeveling === '1';
+      const { sessionId } = await startLibraryHls(record.item, { quality, volumeLeveling });
       const startup = await HLS.waitForPlaylist(sessionId, 30000);
       if (!startup.ready) {
         return res.status(503).json({ error: startup.error || 'Stream startup timed out' });
@@ -616,6 +1098,7 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       res.set('Cache-Control', 'no-store').json({
         ok: true,
         mediaId: record.item.id,
+        volumeLeveling,
         sessionId,
         playlistUrl: `/api/hls/${sessionId}/index.m3u8`,
       });
@@ -642,7 +1125,7 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       : '720p';
 
     try {
-      const { sessionId } = startLibraryHls(item, { quality });
+      const { sessionId } = await startLibraryHls(item, { quality });
 
       // Do not redirect Roku until the playlist exists; Video nodes do not
       // reliably retry an initial 404 while ffmpeg is starting.
@@ -664,7 +1147,9 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
   // ── Roku music ───────────────────────────────────────────────────────────────
   // Keep filesystem paths private from the Roku and retain HTTP Range support so
   // the Video node can seek without needing access to NAS paths.
-  router.get('/roku/audio/:mediaId', (req, res) => {
+  // ORION_ROKU_AUDIO_PLAYBACK_V1
+  // Roku music: preserve profile access and serve an actual MP3 playback file.
+  router.get('/roku/audio/:mediaId', async (req, res) => {
     const identity = requireRokuUser(req, res);
     if (!identity) return;
     const record = mediaRecord(req.params.mediaId);
@@ -675,38 +1160,7 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     if (!item?.filePath || !fs.existsSync(item.filePath)) {
       return res.status(404).json({ error: 'Music file is unavailable' });
     }
-
-    const ext = path.extname(item.filePath).toLowerCase();
-    const mime = AUDIO_MIME[ext];
-    if (!mime) return res.status(415).json({ error: 'Unsupported music format' });
-
-    try {
-      const stat = fs.statSync(item.filePath);
-      const total = stat.size;
-      const range = req.headers.range;
-      res.set('Accept-Ranges', 'bytes');
-      res.set('Cache-Control', 'private, max-age=0');
-      if (!range) {
-        res.status(200).set('Content-Type', mime).set('Content-Length', String(total));
-        return fs.createReadStream(item.filePath).pipe(res);
-      }
-
-      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-      if (!match) return res.status(416).end();
-      const start = match[1] === '' ? 0 : Number.parseInt(match[1], 10);
-      const end = match[2] === '' ? total - 1 : Math.min(Number.parseInt(match[2], 10), total - 1);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) {
-        return res.status(416).set('Content-Range', `bytes */${total}`).end();
-      }
-      res.status(206).set({
-        'Content-Type': mime,
-        'Content-Length': String(end - start + 1),
-        'Content-Range': `bytes ${start}-${end}/${total}`,
-      });
-      return fs.createReadStream(item.filePath, { start, end }).pipe(res);
-    } catch (error) {
-      return res.status(500).json({ error: error.message || 'Could not stream music' });
-    }
+    await require('../services/roku-audio-playback').serve(req, res, item);
   });
 
   // ── Roku IPTV catalogue ─────────────────────────────────────────────────────
@@ -730,6 +1184,8 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       title: channel.name || 'Untitled channel',
       group: channel.group || channel.category || '',
       thumbnail: channel.logo || channel.tvgLogo || '',
+      number: String(channel.number || channel.num || ''),
+      epgId: String(channel.tvgId || channel.epgId || channel.id || ''),
     }));
     res.set('Cache-Control', 'no-store').json({ items, total, page, limit });
   });
@@ -751,7 +1207,7 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       ? req.query.quality
       : '720p';
     try {
-      const sessionId = HLS.beginSession(channel.url, quality, 0, 0, null, null);
+      const sessionId = await HLS.beginSession(channel.url, quality, 0, 0, null, null);
       const startup = await HLS.waitForPlaylist(sessionId, 30000);
       if (!startup.ready) return res.status(503).json({ error: startup.error || 'IPTV stream startup timed out' });
       res.set('Cache-Control', 'no-store');
@@ -787,6 +1243,10 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
     res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range');
 
     const isUNC = filePath.startsWith('\\\\') || filePath.startsWith('//');
+    // Security: client-supplied paths are restricted to the media mounts
+    // (same allowlist as /sf/preseg-file). Closes arbitrary-file read/transcode.
+    const MEDIA_ALLOWED = ['/mnt/', '/var/lib/orion/'];
+    if (!isUNC && !MEDIA_ALLOWED.some(p => filePath.startsWith(p))) return res.status(403).json({ error: 'Path not allowed' });
     if (!isUNC) {
       try { if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found: ' + filePath }); }
       catch(err) { return res.status(404).json({ error: 'Cannot access file: ' + err.message }); }
@@ -1140,6 +1600,8 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
   router.get('/stream/live/proxy', (req, res) => {
     const { url } = req.query;
     if (!url) return res.status(400).json({ error: 'url required' });
+    // Security: ffmpeg accepts file://, rtmp:// etc. — only allow http(s) (SSRF/file-read)
+    if (!/^https?:\/\//i.test(url)) return res.status(400).json({ error: 'url must be http(s)' });
 
     const { spawn } = require('child_process');
     const ffmpegBin = '/usr/bin/ffmpeg';

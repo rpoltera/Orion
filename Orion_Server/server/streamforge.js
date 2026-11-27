@@ -12,17 +12,19 @@ const path    = require('path');
 const fs      = require('fs');
 const fsp     = require('fs').promises;
 const { v4: uuidv4 }          = require('uuid');
-const { spawn, execSync }      = require('child_process');
+const { spawn, execSync, spawnSync } = require('child_process');
 const express = require('express');
 const multer  = require('multer');
 const crypto  = require('crypto');
 const playoutEngine = require('./playout-engine');
+const RESTART_SURVIVE = require('./restart-survival');   // [RESTART-SURVIVE] adopt ffmpegs that outlived the previous Orion
 
 // ── Data files — stored alongside Orion's library.json ───────────────────────
 let SF_DIR, SF_CFG, SF_CHANNELS, SF_LIBRARIES, SF_MEDIA, SF_EPG, SF_STREAMS, SF_EPG_DISABLED;
 
 // ── State ─────────────────────────────────────────────────────────────────────
 let _procCache = null;   // H2: short-lived /proc read cache
+const _fileDurationCache = new Map(); // file -> duration (seconds); ffprobe results are stable
 let _presegDownWarned = false;
 let sfDb = {};
 let sfConfig = {};
@@ -363,6 +365,27 @@ function getDuration(filePath) {
     const d = parseFloat(out); return isNaN(d) ? 0 : Math.floor(d);
   } catch { return 0; }
 }
+// Async, cached variant for library scans — execSync per file blocked the event loop
+// for up to 10s per NAS file on a large library.
+const _durationCache = new Map();
+async function getDurationAsync(filePath) {
+  if (_durationCache.has(filePath)) return _durationCache.get(filePath);
+  let d = 0;
+  try {
+    const out = await new Promise((resolve) => {
+      const p = spawn(ffprobeExe, ['-v', 'quiet', '-show_entries', 'format=duration', '-of', 'csv=p=0', filePath], { stdio: ['ignore', 'pipe', 'ignore'] });
+      let s = '';
+      p.stdout.on('data', c => { s += c; });
+      p.on('exit', () => resolve(s.trim()));
+      p.on('error', () => resolve(''));
+      setTimeout(() => { try { p.kill('SIGKILL'); } catch {} }, 10000);
+    });
+    const n = parseFloat(out); d = isNaN(n) ? 0 : Math.floor(n);
+  } catch { d = 0; }
+  if (_durationCache.size > 20000) _durationCache.clear();
+  _durationCache.set(filePath, d);
+  return d;
+}
 
 async function scanLocalDir(libId, dirPath, existingPaths) {
   const items = [];
@@ -373,7 +396,7 @@ async function scanLocalDir(libId, dirPath, existingPaths) {
       if (e.isDirectory()) { await walk(full); }
       else if (e.isFile() && VIDEO_EXTS.has(path.extname(e.name).toLowerCase()) && !existingPaths.has(full)) {
         const meta = parseFilename(e.name);
-        items.push({ id: uuidv4(), libraryId: libId, path: full, filename: e.name, title: meta.title, year: meta.year, season: meta.season, episode: meta.episode, type: meta.type, duration: getDuration(full), addedAt: new Date().toISOString() });
+        items.push({ id: uuidv4(), libraryId: libId, path: full, filename: e.name, title: meta.title, year: meta.year, season: meta.season, episode: meta.episode, type: meta.type, duration: await getDurationAsync(full), addedAt: new Date().toISOString() });
       }
     }
   }
@@ -689,6 +712,15 @@ function _ps_getAllMedia() {
   return a;
 }
 
+// Where a channel's schedule builder left off, saved on the channel so each
+// rebuild continues the sequence. Without it every rebuild (every 12h)
+// started from the top of the list, so channels replayed the same few
+// episodes/movies forever.
+function _ps_cursor(ch) {
+  if (!ch.scheduleCursor || typeof ch.scheduleCursor !== 'object') ch.scheduleCursor = {};
+  return ch.scheduleCursor;
+}
+
 function _ps_seededShuffle(arr, seedStr) {
   const out = arr.slice();
   let s = String(seedStr||'').split('').reduce((a,c)=>a + c.charCodeAt(0), 1);
@@ -744,7 +776,8 @@ function _ps_buildEpisodeListSchedule(ch, fromMs, toMs) {
     }
   }
   const programs = [];
-  let t = fromMs, idx = 0, safety = 0;
+  const cursor = _ps_cursor(ch);
+  let t = fromMs, idx = cursor.idx || 0, safety = 0;
   let primaryHits = 0, secondaryHits = 0, missed = 0;
   while (t < toMs && safety++ < 20000) {
     const ref = eps[idx % eps.length]; idx++;
@@ -758,11 +791,12 @@ function _ps_buildEpisodeListSchedule(ch, fromMs, toMs) {
     }
     if (!full) { missed++; t += 1800000; continue; }
     const dur = (full.duration || ref.duration || 1800) * 1000;
-    const end = Math.min(t + dur, toMs);
+    const end = t + dur;
     const p = _ps_makeProgram(t, end, full, ch.name);
     if (p) programs.push(p);
     t = end;
   }
+  cursor.idx = idx;
   if (secondaryHits || missed) console.log('[SF] ' + ch.name + ' episode-list: primary=' + primaryHits + ' secondary=' + secondaryHits + ' missed=' + missed);
   return programs;
 }
@@ -837,7 +871,8 @@ function _ps_buildPlayoutSchedule(ch, fromMs, toMs) {
     return null;
   }
   const programs = [];
-  let t = fromMs, idx = 0, safety = 0;
+  const cursor = _ps_cursor(ch);
+  let t = fromMs, idx = cursor.idx || 0, safety = 0;
   let primary = 0, secondary = 0, missed = 0;
   while (t < toMs && safety++ < 20000) {
     const block = playout[idx % playout.length]; idx++;
@@ -853,11 +888,12 @@ function _ps_buildPlayoutSchedule(ch, fromMs, toMs) {
     else { item = resolveBlock(block); if (item) secondary++; else missed++; }
     if (!item) { t += 1800000; continue; }
     const dur = (item.duration || block.duration || 1800) * 1000;
-    const end = Math.min(t + dur, toMs);
+    const end = t + dur;
     const p = _ps_makeProgram(t, end, item, block.title || ch.name);
     if (p) programs.push(p);
     t = end;
   }
+  cursor.idx = idx;
   if (programs.length) console.log('[SF] playout schedule "' + ch.name + '": ' + programs.length + ' programs (primary=' + primary + ', secondary=' + secondary + ', fallback=' + fallback + ', missed=' + missed + ')');
   return programs;
 }
@@ -870,16 +906,18 @@ function _ps_buildLibraryLoopSchedule(ch, fromMs, toMs) {
   if (!items.length) return [];
   if (ll.shuffle) items = _ps_seededShuffle(items, ch.id);
   const programs = [];
-  let t = fromMs, idx = 0, safety = 0;
+  const cursor = _ps_cursor(ch);
+  let t = fromMs, idx = cursor.idx || 0, safety = 0;
   while (t < toMs && safety++ < 20000) {
     const item = items[idx % items.length]; idx++;
     if (!(item.path || item.filePath)) { t += 1800000; continue; }
     const dur = (item.duration || 1800) * 1000;
-    const end = Math.min(t + dur, toMs);
+    const end = t + dur;
     const p = _ps_makeProgram(t, end, item, ch.name);
     if (p) programs.push(p);
     t = end;
   }
+  cursor.idx = idx;
   return programs;
 }
 
@@ -897,16 +935,18 @@ function _ps_buildGenreLoopSchedule(ch, fromMs, toMs) {
   if (!items.length) return [];
   items = _ps_seededShuffle(items, ch.id);
   const programs = [];
-  let t = fromMs, idx = 0, safety = 0;
+  const cursor = _ps_cursor(ch);
+  let t = fromMs, idx = cursor.idx || 0, safety = 0;
   while (t < toMs && safety++ < 20000) {
     const item = items[idx % items.length]; idx++;
     if (!(item.path || item.filePath)) { t += 1800000; continue; }
     const dur = (item.duration || 1800) * 1000;
-    const end = Math.min(t + dur, toMs);
+    const end = t + dur;
     const p = _ps_makeProgram(t, end, item, ch.name);
     if (p) programs.push(p);
     t = end;
   }
+  cursor.idx = idx;
   return programs;
 }
 
@@ -992,9 +1032,11 @@ function generateChannelSchedule(ch, fromMs, toMs) {
 
   const programs = [];
   const slotMs = 30 * 60 * 1000;
-  let rotIdx = 0;
-  const epCursor = {};
-  let lastShowKey = null;
+  // Rotation position and each show's next episode carry over between rebuilds.
+  const cursor = _ps_cursor(ch);
+  let rotIdx = cursor.rotIdx || 0;
+  const epCursor = (cursor.epCursor && typeof cursor.epCursor === 'object') ? cursor.epCursor : (cursor.epCursor = {});
+  let lastShowKey = cursor.lastShowKey || null;
   let lastResyncDay = null;  // [3AMRESYNC] tracks last day we re-synced
 
   let t = fromMs;
@@ -1029,10 +1071,11 @@ function generateChannelSchedule(ch, fromMs, toMs) {
       epCursor[k]++;
     }
 
-    const durSec = (ep && ep.duration) ? ep.duration : 1800;
+    // Raw tvShows entries carry runtime in minutes rather than duration.
+    const durSec = (ep && ep.duration) ? ep.duration : ((ep && ep.runtime) ? ep.runtime * 60 : 1800);
     // [PATCHED 3AMRESYNC] Use ACTUAL duration. No minimum slot. Continuous back-to-back.
     const durMs = durSec * 1000;
-    const end = Math.min(t + durMs, toMs);
+    const end = t + durMs;
 
     const titleStr = ep
       ? (ep.seriesTitle
@@ -1055,8 +1098,10 @@ function generateChannelSchedule(ch, fromMs, toMs) {
       episodeTitle: ep ? ep.episodeTitle : '',
       showTitle: pickedShow,
     });
+    cursor.rotIdx = rotIdx;
 
     lastShowKey = norm(pickedShow);
+    cursor.lastShowKey = lastShowKey;
     t = end;
 
     // [3AMRESYNC] Once per day at 3am, if drifted off slot boundary, pad with dead air to next slot
@@ -1104,9 +1149,23 @@ function ensureChannelSchedule(ch, force) {
   }
 
   if (!force && !stale) return ch.scheduledPrograms;
-  const fromMs = now;
+  // First rebuild since cursors existed: the stored schedule was built from
+  // the top of each list, so its length is roughly how far through it got.
+  if (!ch.scheduleCursor && Array.isArray(ch.scheduledPrograms) && ch.scheduledPrograms.length) {
+    const _n = v => String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const real = ch.scheduledPrograms.filter(p => p.mediaId || p.filePath);
+    const epCursor = {};
+    for (const p of real) if (p.showTitle) epCursor[_n(p.showTitle)] = (epCursor[_n(p.showTitle)] || 0) + 1;
+    ch.scheduleCursor = { idx: real.length, rotIdx: real.length, epCursor };
+  }
+  // Extend the existing schedule from where it ends instead of rebuilding it
+  // from now. A forced rebuild (programming changed) starts fresh from now,
+  // but the builders still continue their sequence via ch.scheduleCursor.
+  const keep = (!force && Array.isArray(ch.scheduledPrograms))
+    ? ch.scheduledPrograms.filter(p => p.end > now) : [];
+  const fromMs = keep.length ? Math.max(now, keep[keep.length - 1].end) : now;
   const toMs = now + horizonMs;
-  const progs = generateChannelSchedule(ch, fromMs, toMs);
+  const progs = keep.concat(generateChannelSchedule(ch, fromMs, toMs));
 
   // A build that produces nothing leaves scheduledPrograms empty, which
   // the staleness check above treats as stale — so the next request
@@ -1390,7 +1449,7 @@ function releaseSessionGpu(session) {
 
 // ── FFmpeg args builder ───────────────────────────────────────────────────────
 function buildFfArgs(src, offsetSeconds, opts={}) {
-  const { outputFormat='hls', hlsDir, gpuId=0, quickStart=false, liveSource=false, swFallback=false, forceLiveTranscode=false } = opts;
+  const { outputFormat='hls', hlsDir, gpuId=0, quickStart=false, liveSource=false, swFallback=false, forceLiveTranscode=false, noRe=false, copyMode=false, singleAudio=false, startNumber=0 } = opts;
   // Derive hw from hwEncoder if hwAccel not explicitly set in config
   const hw = normalizeHwAccel(sfConfig.hwAccel,
     hwEncoder.includes('nvenc') ? 'nvenc' : hwEncoder.includes('amf') ? 'amf' : hwEncoder.includes('qsv') ? 'qsv' : 'cpu');
@@ -1414,7 +1473,10 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
 
   if (isLiveSrc) {
     args.push('-probesize', '100000', '-analyzeduration', '100000');
-    args.push('-re');
+    // -re paces input to wall-clock and sleeps through timestamp jumps. On Pluto ad
+    // breaks that made ffmpeg sit idle for minutes (frozen channel). Live HLS is
+    // already real-time, so those channels run without it.
+    if (!noRe) args.push('-re');
   } else {
     args.push('-probesize', '200000', '-analyzeduration', '200000');
     args.push('-re'); // Limit to 1x real-time speed — prevents 2-3x CPU burn on file sources
@@ -1423,7 +1485,7 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
   // Hardware decode (optional, off by default)
   // Disable hw decode for file sources — filter reinit errors when episodes change resolution
   const isNvenc = hw === 'nvenc' || hwEncoder.includes('nvenc');
-  const useHwDecode = (sfConfig.hwDecode === true && isNvenc) && vCodec !== 'copy';
+  const useHwDecode = (sfConfig.hwDecode === true && isNvenc) && vCodec !== 'copy' && !singleAudio; // [PLUTO-FIX] Pluto: CPU decode (GPU decoder hangs on mid-stream resolution changes)
   if (useHwDecode) {
     if (hw === 'nvenc' || hwEncoder.includes('nvenc')) {
       args.push('-hwaccel', 'cuda', '-hwaccel_device', String(gpuId), '-hwaccel_output_format', 'cuda');
@@ -1446,11 +1508,15 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
   // when stored duration in DB is longer than the actual file
   if (!isLiveSrc && offsetSeconds > 0 && src.value) {
     try {
-      const probeResult = require('child_process').spawnSync(ffprobeExe, [
-        '-v', 'error', '-show_entries', 'format=duration',
-        '-of', 'default=noprint_wrappers=1:nokey=1', src.value
-      ], { timeout: 5000, encoding: 'utf8' });
-      const fileDuration = parseFloat(probeResult.stdout);
+      let fileDuration = _fileDurationCache.get(src.value);
+      if (fileDuration === undefined) {
+        const probeResult = spawnSync(ffprobeExe, [
+          '-v', 'error', '-show_entries', 'format=duration',
+          '-of', 'default=noprint_wrappers=1:nokey=1', src.value
+        ], { timeout: 5000, encoding: 'utf8' });
+        fileDuration = parseFloat(probeResult.stdout);
+        if (fileDuration > 0) _fileDurationCache.set(src.value, fileDuration);
+      }
       if (fileDuration > 0 && offsetSeconds >= fileDuration - 30) {
         const actualDur = Math.floor(fileDuration);
         console.warn(`[SF/HLS] Offset ${offsetSeconds}s >= file duration ${actualDur}s for "${src.value.split('/').pop()}" — updating duration cache`);
@@ -1486,7 +1552,11 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
     args.push('-i', src.value);
   }
 
-  if (sfConfig.audioLanguage && sfConfig.audioLanguage !== 'any') {
+  if (singleAudio) {
+    // [PLUTO-FIX] Pluto serves audio as a separate HLS rendition. Mapping it twice (language match + first audio)
+    // starved the second output stream and froze the channel for 75-100 s. Map the one audio track once.
+    args.push('-map', '0:v:0?', '-map', '0:a:0?');
+  } else if (sfConfig.audioLanguage && sfConfig.audioLanguage !== 'any') {
     args.push('-map', '0:v:0?', '-map', `0:a:m:language:${sfConfig.audioLanguage}?`, '-map', '0:a:0?');
   } else {
     // Always map video (optional) + first audio — prevents crash on audio-only files
@@ -1496,7 +1566,7 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
   // Optional fast path for verified H.264 IPTV sources.  The safe default is
   // transcode-to-H.264 below; raw upstream codecs such as MPEG-2 or HEVC do
   // not play consistently in browsers or Roku.
-  if (liveSource && outputFormat === 'hls' && sfConfig.liveCopyMode === true && !forceLiveTranscode) {
+  if (liveSource && outputFormat === 'hls' && (sfConfig.liveCopyMode === true || copyMode === true) && !forceLiveTranscode) {
     return [
       '-probesize','500000','-analyzeduration','500000',
       '-fflags','+genpts+discardcorrupt+nobuffer',
@@ -1522,8 +1592,6 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
   const scaleFilter = res && res !== 'source'
     ? (() => { const [w, h] = res.split('x'); return `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`; })()
     : null;
-  const cudaScaleFilter = (useHwDecode && (hw === 'nvenc' || hwEncoder.includes('nvenc')) && scaleFilter)
-    ? scaleFilter.replace('scale=', 'scale_cuda=') : null;
 
   const gopSize = segSeconds * 25;
   const forceKf = `expr:gte(t,n_forced*${segSeconds})`;
@@ -1533,7 +1601,7 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
   } else if (vCodec === 'libx264') {
     // Software fallback — ultrafast preset for minimal startup delay
     args.push('-vcodec', 'libx264', '-crf', '26', '-preset', 'ultrafast', '-tune', 'zerolatency',
-      '-maxrate', maxBitrate, '-bufsize', bufSize, '-threads', '0');
+      '-maxrate', maxBitrate, '-bufsize', bufSize, '-threads', '8');
     if (scaleFilter) args.push('-vf', scaleFilter);
     args.push('-g', '48', '-keyint_min', '48');
   } else if (hw === 'amf' || hwEncoder.includes('amf')) {
@@ -1543,11 +1611,23 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
     args.push('-vcodec', enc, '-b:v', bitrate);
   } else if (hw === 'nvenc' || hwEncoder.includes('nvenc')) {
     const enc = vProfile === 'hevc' ? 'hevc_nvenc' : 'h264_nvenc';
+    // Live sources: rebuild a steady frame timeline. Some feeds (QVC's
+    // Akamai streams) arrive with timestamps the encoder ends up repeating
+    // ("non monotonically increasing dts"), so the HLS muxer never cuts a
+    // segment: one ever-growing .ts, nothing playable, StuckGuard restarts.
+    const fpsFix = isLiveSrc ? 'fps=30000/1001,' : '';
     // P40 optimal: p2 preset (fastest with good quality), constrained VBR
-    if (useHwDecode && cudaScaleFilter) {
-      args.push('-vf', `${cudaScaleFilter},hwdownload,format=yuv420p`);
+    if (useHwDecode && scaleFilter) {
+      // Keep CUDA decode, but use CPU scale/pad after downloading.  Several
+      // packaged FFmpeg builds reject scale_cuda's aspect-ratio options and
+      // cannot feed CUDA frames into the CPU pad filter.
+      args.push('-vf', `hwdownload,format=nv12,${fpsFix}${scaleFilter},format=yuv420p`);
     } else if (scaleFilter) {
-      args.push('-vf', `${scaleFilter},format=yuv420p`);
+      args.push('-vf', `${fpsFix}${scaleFilter},format=yuv420p`);
+    } else if (useHwDecode) {
+      args.push('-vf', `hwdownload,format=nv12,${fpsFix}format=yuv420p`);
+    } else if (fpsFix) {
+      args.push('-vf', `${fpsFix}format=yuv420p`);
     } else {
       args.push('-pix_fmt', 'yuv420p');
     }
@@ -1560,7 +1640,7 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
       '-b:v', bitrate, '-maxrate:v', maxBitrate, '-bufsize:v', bufSize,
       '-g', '60', '-keyint_min', '60', '-sc_threshold', '0',
       '-zerolatency', '1',               // reduce encoder buffer delay
-      '-threads', '0',                   // auto-thread
+      '-threads', '4',                   // capped (was auto/48) — avoids oversubscription across concurrent encodes
       '-force_key_frames', forceKf);
     if (vProfile === 'hevc') args.push('-tag:v', 'hvc1'); // Apple/Plex compat
   } else {
@@ -1580,9 +1660,10 @@ function buildFfArgs(src, offsetSeconds, opts={}) {
     const segTime = String(isLiveSrc ? Math.min(segSeconds, 2) : segSeconds);
     const listSz = String(sfConfig.hlsListSize || 30);
     args.push('-f', 'hls',
+      ...(startNumber > 0 ? ['-start_number', String(startNumber)] : []),
       '-hls_time', segTime,
       '-hls_list_size', listSz,
-      '-hls_flags', 'delete_segments+append_list+independent_segments',
+      '-hls_flags', 'delete_segments+append_list+independent_segments' + (startNumber > 0 ? '+discont_start' : ''),
       '-hls_segment_type', 'mpegts',
       '-hls_allow_cache', '0',
       '-flush_packets', '1',
@@ -2230,8 +2311,71 @@ function startHlsSession(ch, opts={}) {
   }
   return _startHlsSessionOld(ch, opts);
 }
+// [RESTART-SURVIVE] Re-attach to a live-channel ffmpeg that outlived the previous Orion process,
+// but only when it is exactly the process we would launch now (same source and arguments).
+// Anything else is killed and the channel starts from scratch as before.
+function _tryAdoptLive(ch, opts) {
+  if (!ch.liveStreamId) return null;
+  const channelId = ch.id;
+  let o = null;
+  try { o = RESTART_SURVIVE.takeOrphan(channelId); } catch (_) {}
+  if (!o) return null;
+  try {
+    const hlsDir = path.join(SF_HLS_DIR(), channelId);
+    const now = getPlayoutNow(ch, Date.now());
+    if (!now || !now.isLive || !now.stream) throw new Error('no live source');
+    const src = { type:'http', value:now.stream.url };
+    const keepAlive = opts.keepAlive || false;
+    const quickStart = opts.quickStart || false;
+    const useSw = (opts._swFallback || false) || swFallbackChannels.has(channelId);
+    const forceLiveTranscode = (opts._forceLiveTranscode === true || (sfConfig.liveCopyMode !== true && ch.copyMode !== true));
+    const configuredHw = normalizeHwAccel(sfConfig.hwAccel,
+      hwEncoder.includes('nvenc') ? 'nvenc' : hwEncoder.includes('amf') ? 'amf' : hwEncoder.includes('qsv') ? 'qsv' : 'cpu');
+    const encoderUsesGpu = !useSw && ['nvenc', 'amf', 'qsv'].includes(configuredHw);
+    const needsGpu = encoderUsesGpu && forceLiveTranscode;
+    const gpuArg = RESTART_SURVIVE.argVal(o.args, '-hwaccel_device') ?? RESTART_SURVIVE.argVal(o.args, '-gpu');
+    const gpuId = needsGpu ? (gpuArg !== undefined ? Number(gpuArg) : 0) : null;
+    const ffArgs = buildFfArgs(src, 0, {
+      noRe: [11, 17, 28].includes(Number(ch.num)),
+      copyMode: ch.copyMode === true, startNumber: 0,
+      singleAudio: /jmp2\.uk|pluto\.tv/i.test(String(src.value || '')),
+      outputFormat:'hls', hlsDir, gpuId: gpuId ?? 0, quickStart,
+      liveSource: true, swFallback: useSw, forceLiveTranscode,
+    });
+    if (JSON.stringify(RESTART_SURVIVE.normArgs(ffArgs)) !== JSON.stringify(RESTART_SURVIVE.normArgs(o.args))) {
+      throw new Error('arguments differ: ' + RESTART_SURVIVE.diffArgs(ffArgs, o.args));
+    }
+    if (gpuId !== null) _gpuWorkerCount[gpuId] = (_gpuWorkerCount[gpuId] || 0) + 1;
+    const proc = RESTART_SURVIVE.stub(o, () => 1);
+    const session = {
+      proc, dir:hlsDir, lastRequest:Date.now(), startedAt:new Date(o.startMs).toISOString(), _startedAt:o.startMs,
+      gpuId, usesGpu: gpuId !== null, _gpuReleased: false, _lastError:null,
+      keepAlive, quickStart, forceLiveTranscode, _adopted: true,
+    };
+    session._pluto = /jmp2\.uk|pluto\.tv/i.test(String(src.value || ''));
+    hlsSessions[channelId] = session;
+    session._encToken = (needsGpu && playbackCoordinator) ? playbackCoordinator.noteEncoderStart('live:' + ch.name) : null;
+    proc.on('exit', () => {
+      releaseSessionGpu(session);
+      if (session._encToken && playbackCoordinator) { playbackCoordinator.noteEncoderEnd(session._encToken); session._encToken = null; }
+      console.log(`[SF/ffmpeg] adopted ffmpeg exited ch=${channelId} gpu=${gpuId ?? 'copy'}`);
+      if (hlsSessions[channelId] === session) delete hlsSessions[channelId];
+      if (keepAlive) setTimeout(() => {
+        const c = sfDb.channels.find(x => x.id === channelId);
+        if (c && c.active !== false && !hlsSessions[channelId]) startHlsSession(c, { keepAlive: true });
+      }, 2000);
+    });
+    console.log(`[SF/HLS] ADOPTED running ffmpeg for "${ch.name}" pid=${o.pid} age=${Math.round((Date.now() - o.startMs) / 1000)}s | gpu=${gpuId ?? 'copy'}`);
+    return session;
+  } catch (e) {
+    console.log(`[SF/HLS] "${ch.name}" running ffmpeg pid=${o.pid} not adoptable (${e.message}) - restarting channel`);
+    RESTART_SURVIVE.kill(o);
+    return null;
+  }
+}
 function _startHlsSessionOld(ch, opts={}) {
   const channelId = ch.id;
+  { const _ad = _tryAdoptLive(ch, opts); if (_ad) return _ad; }
   if (hlsSessions[channelId]) {
     const previous = hlsSessions[channelId];
     try { previous.proc.kill('SIGKILL'); } catch {}
@@ -2240,6 +2384,15 @@ function _startHlsSessionOld(ch, opts={}) {
   }
   const hlsDir = path.join(SF_HLS_DIR(), channelId);
   try { fs.mkdirSync(hlsDir, { recursive: true }); } catch {}
+  // Keep the media sequence monotonic across restarts: players (ExoPlayer on
+  // the Shield) treat a playlist whose sequence drops back to 0 as stuck/reset.
+  let _resumeSeq = 0;
+  try {
+    const _old = fs.readFileSync(path.join(hlsDir, 'index.m3u8'), 'utf8');
+    const _m = _old.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/);
+    const _n = (_old.match(/#EXTINF/g) || []).length;
+    if (_m) _resumeSeq = Number(_m[1]) + _n + 1;
+  } catch {}
   try { fs.readdirSync(hlsDir).filter(f=>['ts','m3u8','m4s'].includes(f.split('.').pop())).forEach(f=>{ try{fs.unlinkSync(path.join(hlsDir,f));}catch{} }); } catch {}
 
   const now = getPlayoutNow(ch, Date.now());
@@ -2273,7 +2426,7 @@ function _startHlsSessionOld(ch, opts={}) {
   const swFallback = opts._swFallback || false; // software fallback after AMF crash
   const useSw = swFallback || swFallbackChannels.has(channelId);
   const forceLiveTranscode = src.type === 'http'
-    && (opts._forceLiveTranscode === true || sfConfig.liveCopyMode !== true);
+    && (opts._forceLiveTranscode === true || (sfConfig.liveCopyMode !== true && ch.copyMode !== true));
   const configuredHw = normalizeHwAccel(sfConfig.hwAccel,
     hwEncoder.includes('nvenc') ? 'nvenc' : hwEncoder.includes('amf') ? 'amf' : hwEncoder.includes('qsv') ? 'qsv' : 'cpu');
   const encoderUsesGpu = !useSw && ['nvenc', 'amf', 'qsv'].includes(configuredHw);
@@ -2281,6 +2434,9 @@ function _startHlsSessionOld(ch, opts={}) {
   const gpuId = needsGpu ? assignGpu() : null;
   const startOffset = now.isLive ? 0 : (now.offsetSeconds || 0);
   const ffArgs = buildFfArgs(src, startOffset, {
+    noRe: src.type === 'http' && [11, 17, 28].includes(Number(ch.num)),
+    copyMode: ch.copyMode === true, startNumber: _resumeSeq,
+    singleAudio: src.type === 'http' && /jmp2\.uk|pluto\.tv/i.test(String(src.value || '')),
     outputFormat:'hls', hlsDir, gpuId: gpuId ?? 0, quickStart,
     liveSource: src.type==='http', swFallback: useSw, forceLiveTranscode,
   });
@@ -2298,7 +2454,10 @@ function _startHlsSessionOld(ch, opts={}) {
     gpuId, usesGpu: gpuId !== null, _gpuReleased: false, _lastError:null,
     keepAlive, quickStart, forceLiveTranscode,
   };
+  session._pluto = src.type === 'http' && /jmp2\.uk|pluto\.tv/i.test(String(src.value || '')); // [PLUTO-FIX] clip-boundary freezes: detect fast
   hlsSessions[channelId] = session;
+  // [PHASE0-OBSERVE] live-channel transcode uses NVENC
+  session._encToken = (needsGpu && playbackCoordinator) ? playbackCoordinator.noteEncoderStart('live:' + ch.name) : null;
   let buf = '';
   proc.stderr.on('data', d => {
     const line = d.toString().trim(); if(!line)return; buf+=line+'\n';
@@ -2306,11 +2465,13 @@ function _startHlsSessionOld(ch, opts={}) {
   });
   proc.on('error', error => {
     releaseSessionGpu(session);
+    if (session._encToken && playbackCoordinator) { playbackCoordinator.noteEncoderEnd(session._encToken); session._encToken = null; } // [PHASE0-OBSERVE]
     console.error(`[SF/ffmpeg] spawn error ch=${channelId}: ${error.message}`);
   });
   proc.on('exit', (code) => {
     const lastLines = buf.trim().split('\n').filter(Boolean).slice(-5).join(' | ');
     releaseSessionGpu(session);
+    if (session._encToken && playbackCoordinator) { playbackCoordinator.noteEncoderEnd(session._encToken); session._encToken = null; } // [PHASE0-OBSERVE]
     console.log(`[SF/ffmpeg] exit code=${code} ch=${channelId} gpu=${gpuId ?? 'copy'}${lastLines?' | '+lastLines.slice(0,300):''}`);
     // Fast copy is still useful for known H.264 sources, but an upstream that
     // rejects it must immediately retry as universal H.264/AAC HLS.
@@ -2384,10 +2545,19 @@ setInterval(() => {
     if (!s || !s.dir) continue;
     try {
       const files = fs.readdirSync(s.dir).filter(f => f.endsWith('.ts'));
-      if (!files.length) continue; // not producing yet, give it time
-      const newest = Math.max(...files.map(f => {
-        try { return fs.statSync(path.join(s.dir, f)).mtimeMs; } catch { return 0; }
-      }));
+      // A live session that never writes its first segment used to be skipped
+      // forever (a Pluto ad-boundary stall at start-up left the channel dead
+      // until someone retuned). Count it as stalled from its start time.
+      let newest;
+      if (!files.length) {
+        const _st = Number(s._startedAt) || 0;
+        if (!_st || s._realProc) continue; // unknown start / playout engine: leave alone
+        newest = _st;
+      } else {
+        newest = Math.max(...files.map(f => {
+          try { return fs.statSync(path.join(s.dir, f)).mtimeMs; } catch { return 0; }
+        }));
+      }
       // PlayoutEngine streams write segments in bursts when copying from
       // presegs, so a minute without a new file is normal rather than
       // frozen. This was killing healthy channels with 25 minutes uptime.
@@ -2399,9 +2569,10 @@ setInterval(() => {
       // brand-new processes within seconds, and the stall-restart brought
       // them straight back: a 2-second crash loop. Give a session time to
       // produce its first segments before judging it frozen.
-      if (Date.now() - (s._startedAt || s.startedAt || 0) < 90000) continue;
+      if (Date.now() - (s._startedAt || s.startedAt || 0) < (s._pluto ? 45000 : 90000)) continue;
 
-      if (now - newest > 60000) {
+      // Pluto 5 s source segments reach us in bursts: measured gaps of 5-9.5 s on a healthy channel over 10 min (13 s at start-up), so the old 10 s limit killed working streams ~1500 times in 3 days and each kill cost a 10-15 s restart. 25 s still catches a real stall.
+      if (now - newest > (s._pluto ? 25000 : 60000)) {
         const ch = sfDb.channels.find(c => c.id === id);
         console.log(`[SF/StuckGuard] Killing frozen "${ch?.name || id}" — last seg ${Math.round((now-newest)/1000)}s old`);
         const realProc = s._realProc || s.proc;
@@ -2432,7 +2603,7 @@ setInterval(() => {
       }
     } catch {}
   }
-}, 15000);
+}, 5000);
 
 // Pre-buffer watchdog — checks every 5 minutes and restarts any channel that should be running
 setInterval(() => {
@@ -2527,6 +2698,18 @@ setInterval(() => {
     // a longer window than a browser session, because a player can pause
     // between segment fetches. Exempting them entirely left 16 channels
     // running for one viewer.
+    // Prebuffered channels are meant to run continuously, like cable, so they
+    // tune in instantly. Reaping them did not turn them off anyway: the
+    // PlayoutEngine restarted each one two seconds later, untracked, with its
+    // segments wiped and its schedule rebuilt. Leave them running.
+    const _pbMode = sfConfig.prebufferMode || 'library';
+    const _pbCh = sfDb.channels.find(c => c.id === id);
+    const _prebuffered = _pbCh && _pbCh.active !== false && (
+      _pbMode === 'all' ||
+      (_pbMode === 'library' && !_pbCh.liveStreamId) ||
+      (_pbMode === 'live' && !!_pbCh.liveStreamId));
+    if (sess._realProc && _prebuffered) return;
+
     const limitMs = sess._realProc ? 600000 : (sess.keepAlive ? keepAliveIdleMs : idleMs);
     if (now - sess.lastRequest > limitMs) {
       console.log('[SF/HLS] Reaping "' + (sfDb.channels.find(c=>c.id===id)||{}).name +
@@ -2830,9 +3013,9 @@ function buildAIPrompt(epgChannelName, programs, showMap, movieList, userPrompt,
 // ── Module export — call with (app, { ffmpegPath, ffprobePath, hwEncoder, DATA_DIR }) ──
 // Export invalidateMediaCache so index.js can call it after library scans
 let _externalInvalidate = null;
-module.exports.invalidateMediaCache = () => { if (_externalInvalidate) _externalInvalidate(); };
-module.exports.getSkippedItems = () => _skippedItems.slice();
-module.exports.invalidatePresegDoneSet = _invalidatePresegDoneSet;
+
+
+
 
 
 module.exports = function mountStreamForge(app, orion) {
@@ -2926,6 +3109,17 @@ module.exports = function mountStreamForge(app, orion) {
     epgDisabled:  loadJson(SF_EPG_DISABLED, []),
   };
 
+  // Initialize after loading the databases, before any channel route can run.
+  playoutEngine.init({
+    getChannels: () => sfDb.channels || [],
+    getMediaById,
+    getMediaCombined,
+    getSfStream,
+    ffmpegPath: ffmpegExe,
+    playbackCoordinator, // [PHASE0-OBSERVE] share the one NVENC meter
+  });
+  playoutEngine._inited = true;
+
   console.log(`[SF] Mounted StreamForge engine — ${sfDb.channels.length} channels, ${orionDb ? (orionDb.movies||[]).length + (orionDb.tvShows||[]).length : 0} Orion items bridged`);
   console.log(`[SF] Using ffmpeg: ${ffmpegExe}`);
   console.log(`[SF] Hardware encoder: ${hwEncoder}`);
@@ -2951,6 +3145,7 @@ module.exports = function mountStreamForge(app, orion) {
       }
       const batch = channels.slice(i, i + BATCH);
       batch.forEach(ch => {
+        if (ch.active === false) return;
         const mode = sfConfig.prebufferMode || 'library';
         const isLive = !!ch.liveStreamId;
         const shouldPreBuffer =
@@ -2992,6 +3187,7 @@ module.exports = function mountStreamForge(app, orion) {
     const { mediaId, seg } = req.params;
     const info = presegDb[mediaId];
     if (!info?.segDir) return res.status(404).end();
+    if (path.basename(seg) !== seg || seg.includes('..')) return res.status(400).end();
     const filePath = path.join(info.segDir, seg);
     if (!fs.existsSync(filePath)) return res.status(404).end();
     res.setHeader('Content-Type', seg.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t');
@@ -3598,8 +3794,18 @@ module.exports = function mountStreamForge(app, orion) {
   });
 
   // ── Config ──────────────────────────────────────────────────────────────────
-  app.get('/api/sf/config', (req, res) => res.json(sfConfig));
+  // GET needs no login, so mask secrets (same convention as routes/settings.js).
+  // PUT ignores masked values so the UI saving the form back cannot overwrite a real key.
+  const _CFG_MASK = '\u2022\u2022\u2022\u2022';
+  app.get('/api/sf/config', (req, res) => {
+    const out = Object.assign({}, sfConfig);
+    for (const k of Object.keys(out)) {
+      if (/(key|pass|secret|token)/i.test(k) && typeof out[k] === 'string' && out[k]) out[k] = _CFG_MASK + out[k].slice(-4);
+    }
+    res.json(out);
+  });
   app.put('/api/sf/config', async (req, res) => {
+    for (const k of Object.keys(req.body || {})) if (typeof req.body[k] === 'string' && req.body[k].startsWith(_CFG_MASK)) delete req.body[k];
     const allowed = ['baseUrl','epgDaysAhead','xcUser','xcPass','videoCodec','videoProfile','hwAccel','hwAccelEnabled','hwDecode','gpuCount','reservedLiveGpu','liveCopyMode','videoBitrate','videoMaxBitrate','videoBufferSize','videoCrf','audioCodec','audioBitrate','audioChannels','audioLanguage','hlsSegmentSeconds','hlsListSize','hlsIdleTimeoutSecs','prebufferMode','adaptiveQuality','maxResolution','presegWorkers','outputProtocol','srtPort','rtspPort','rtmpPort','udpBase','udpPort','presegDir','presegTempDir','aiProvider','anthropicApiKey','openaiApiKey','openaiModel','ollamaUrl','ollamaModel','openwebUIUrl','openwebUIKey','openwebUIModel','customAiUrl','customAiKey','customAiModel','videoResolution','sdUsername','sdPassword','sdLineupId','sdAutoUpdate'];
     allowed.forEach(k => { if (req.body[k] !== undefined) sfConfig[k] = req.body[k]; });
     playbackCoordinator?.setGpuLimit(sfConfig.gpuCount);
@@ -3645,16 +3851,59 @@ module.exports = function mountStreamForge(app, orion) {
     // waits on a busy service — together that was taking 11+ seconds,
     // past the client's timeout, so the page rendered empty.
     if (req.query.light === '1' || req.query.light === 'true') {
-      return res.json((sfDb.channels || []).map(ch => ({
+      return res.json((sfDb.channels || []).map(ch => {
+        const requestedAt = Date.now();
+        const current = getPlayoutNow(ch, requestedAt);
+        const nowTitle = current?.title || current?.item?.episodeTitle || current?.item?.title
+          || current?.item?.seriesTitle || current?.stream?.name || '';
+        let nextTitle = '';
+        // Custom Orion channels have a cached playout playlist. Read the item
+        // after the current one from that cache; never regenerate schedules in
+        // this lightweight Roku request.
+        if (current?.endTime && !current?.isLive) {
+          try {
+            const upcoming = playoutEngine.getSchedule(ch, current.endTime, current.endTime + 21600000);
+            const next = upcoming && upcoming.find(p => p.start >= current.endTime - 1000 && p.title);
+            nextTitle = next?.title || '';
+          } catch (e) {}
+        }
+        // External IPTV sources do not expose a dependable upcoming item.
+        if (!nextTitle && ch.liveStreamId) nextTitle = 'Live programming';
+        const timelineStart = Math.floor(requestedAt / 1800000) * 1800000;
+        const timelineEnd = timelineStart + 7200000;
+        let guidePrograms = [];
+        try {
+          guidePrograms = playoutEngine.getSchedule(ch, timelineStart, timelineEnd) || [];
+        } catch (e) {}
+        if (!guidePrograms.length && current) {
+          guidePrograms = [{
+            start: current.startTime || timelineStart,
+            end: current.endTime || timelineEnd,
+            title: nowTitle || ch.name || 'Live programming',
+          }];
+        }
+        guidePrograms = guidePrograms.slice(0, 32).map(p => ({
+          start: Number(p.start) || timelineStart,
+          end: Number(p.end) || timelineEnd,
+          title: p.title || 'Programming',
+        }));
+        return {
         id: ch.id,
         name: ch.name,
         num: ch.num,
         group: ch.group,
         logo: ch.logo,
+        // Roku devices cannot consistently fetch artwork from third-party
+        // hosts (hotlink protection, TLS and SVG support vary by device).
+        // Give clients an Orion-hosted URL instead.
+        logoUrl: `/api/sf/channel-logo/${encodeURIComponent(ch.id)}`,
         active: ch.active,
         liveStreamId: ch.liveStreamId || null,
         epgChannelId: ch.epgChannelId || null,
         splashUrl: ch.splashUrl || null,
+        nowTitle,
+        nextTitle,
+        guideJson: JSON.stringify(guidePrograms),
         hasSchedule: !!(ch.scheduledPrograms && ch.scheduledPrograms.length),
         // playout is empty for series and loop channels, so reporting only
         // that made a working channel look like it had nothing in it.
@@ -3664,7 +3913,8 @@ module.exports = function mountStreamForge(app, orion) {
           || 0,
         running: !!hlsSessions[ch.id],
         viewers: _activeViewers(ch.id)
-      })));
+        };
+      }));
     }
 
     const _norm = (x) => (x||'').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -5669,6 +5919,60 @@ module.exports = function mountStreamForge(app, orion) {
     }
   });
 
+  // ── Channel artwork proxy ────────────────────────────────────────────────
+  // StreamForge channel data has historically stored arbitrary remote logo
+  // URLs.  Proxy the configured image through Orion so television clients
+  // get a stable same-server PNG/JPEG.  A local Orion logo is returned when
+  // the channel has no configured artwork or the source cannot be used.
+  const _channelLogoCache = new Map();
+  const _fallbackChannelLogo = path.join(__dirname, '..', 'assets', 'logo.png');
+  const _serveFallbackChannelLogo = (res) => {
+    if (fs.existsSync(_fallbackChannelLogo)) {
+      return res.type('png').sendFile(_fallbackChannelLogo);
+    }
+    return res.status(204).end();
+  };
+
+  app.get('/api/sf/channel-logo/:id', async (req, res) => {
+    const channel = (sfDb.channels || []).find(ch => ch.id === req.params.id);
+    if (!channel) return res.status(404).json({ error: 'channel not found' });
+
+    res.set('Cache-Control', 'public, max-age=86400');
+    const sourceUrl = typeof channel.logo === 'string' ? channel.logo.trim() : '';
+    if (!/^https?:\/\//i.test(sourceUrl)) return _serveFallbackChannelLogo(res);
+
+    const cached = _channelLogoCache.get(channel.id);
+    if (cached && cached.expires > Date.now()) {
+      return res.type(cached.type).send(cached.data);
+    }
+
+    try {
+      const response = await fetch(sourceUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(7000),
+        headers: { 'user-agent': 'Orion Media Server/2.0' },
+      });
+      if (!response.ok) throw new Error(`upstream returned HTTP ${response.status}`);
+      const type = String(response.headers.get('content-type') || '').toLowerCase().split(';')[0];
+      // Roku reliably supports PNG/JPEG. SVGs and arbitrary HTML error pages
+      // are deliberately replaced with the Orion fallback instead of a blank.
+      if (!['image/png', 'image/jpeg', 'image/jpg'].includes(type)) {
+        throw new Error(`unsupported artwork type ${type || 'unknown'}`);
+      }
+      const data = Buffer.from(await response.arrayBuffer());
+      if (!data.length || data.length > 3 * 1024 * 1024) throw new Error('invalid artwork size');
+      _channelLogoCache.set(channel.id, {
+        data,
+        type: type === 'image/jpg' ? 'image/jpeg' : type,
+        expires: Date.now() + 86400000,
+      });
+      return res.type(type === 'image/jpg' ? 'jpeg' : type).send(data);
+    } catch (error) {
+      console.warn(`[SF/logo] ${channel.name || channel.id}: ${error.message}`);
+      return _serveFallbackChannelLogo(res);
+    }
+  });
+
   app.get('/api/sf/channels/:id', (req, res) => {
     const ch = sfDb.channels.find(c=>c.id===req.params.id);
     if (!ch) return res.status(404).json({ error:'not found' });
@@ -6027,19 +6331,42 @@ module.exports = function mountStreamForge(app, orion) {
     res.json({ total: out.reduce((n, c) => n + c.viewers.length, 0), channels: out });
   });
 
-  app.post('/api/sf/channels/:id/watch', (req, res) => {
+  app.post('/api/sf/channels/:id/watch', async (req, res) => {
     const ch = sfDb.channels.find(c=>c.id===req.params.id);
     if (!ch) return res.status(404).json({ error:'not found' });
+    const waitForHls = req.query.wait === '1';
+    const reply = async (session, extra = {}) => {
+      if (!waitForHls || extra.presegged) return res.json({ ok:true, hlsUrl:`/sf/hls/${ch.id}/index.m3u8`, ...extra });
+      const playlist = path.join(session.dir, 'index.m3u8');
+      const deadline = Date.now() + 30000;
+      while (Date.now() < deadline) {
+        if (fs.existsSync(playlist)) {
+          const body = fs.readFileSync(playlist, 'utf8');
+          const segment = body.split(/\r?\n/).find(line => line && line[0] !== '#');
+          const presegSegment = segment?.match(/^\/sf\/preseg-file\/([A-Za-z0-9_-]+)$/);
+          const segmentFile = presegSegment
+            ? Buffer.from(presegSegment[1], 'base64url').toString('utf8')
+            : segment && path.join(session.dir, segment);
+          const allowedSegment = !presegSegment
+            || segmentFile.startsWith('/mnt/') || segmentFile.startsWith('/var/lib/orion/');
+          if (segmentFile && allowedSegment && fs.existsSync(segmentFile)) {
+            return res.json({ ok:true, hlsUrl:`/sf/hls/${ch.id}/index.m3u8`, ...extra });
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 150));
+      }
+      return res.status(503).json({ error:'Channel stream startup timed out' });
+    };
     // Reuse existing session if already running — avoids restart delay
     const existing = hlsSessions[req.params.id];
     if (existing) {
       existing.lastRequest = Date.now();
-      return res.json({ ok:true, hlsUrl:`/sf/hls/${ch.id}/index.m3u8`, reused:true });
+      return reply(existing, { reused:true });
     }
     // If pre-buffered session already running, reuse it immediately — instant start
     if (hlsSessions[ch.id]) {
       hlsSessions[ch.id].lastRequest = Date.now();
-      return res.json({ ok:true, hlsUrl:`/sf/hls/${ch.id}/index.m3u8`, reused:true });
+      return reply(hlsSessions[ch.id], { reused:true });
     }
     // Use keepAlive for live channels if prebufferMode is 'all'
     const liveKeepAlive = ch.liveStreamId && (sfConfig.prebufferMode === 'all' || sfConfig.prebufferMode === 'live');
@@ -6055,7 +6382,7 @@ module.exports = function mountStreamForge(app, orion) {
 
     const session = startHlsSession(ch, { keepAlive: !ch.liveStreamId || liveKeepAlive });
     if (!session) return res.status(404).json({ error:'Nothing scheduled on this channel' });
-    res.json({ ok:true, hlsUrl:`/sf/hls/${ch.id}/index.m3u8` });
+    return reply(session);
   });
   app.delete('/api/sf/channels/:id/watch', (req, res) => {
     // [PATCHED] No SIGKILL on DELETE /watch
@@ -6077,12 +6404,27 @@ module.exports = function mountStreamForge(app, orion) {
     }
     const ch = sfDb.channels.find(c=>c.id===req.params.channelId);
     if (!ch) return res.status(404).send('Channel not found');
-    const session = hlsSessions[req.params.channelId] || startHlsSession(ch);
+    let session = hlsSessions[req.params.channelId] || startHlsSession(ch);
     if (!session) return res.status(503).send('Nothing playing on this channel');
     session.lastRequest = Date.now();
-    const m3u8 = path.join(session.dir, 'index.m3u8');
-    let waited = 0;
+    let m3u8 = path.join(session.dir, 'index.m3u8');
+    let waited = 0, _follow = 0;
     const tryServe = () => {
+      if (res.destroyed || res.writableEnded) return;
+      const proc = session._realProc || session.proc;
+      if (hlsSessions[ch.id] !== session || !proc || proc.killed ||
+          proc.exitCode != null || proc.signalCode != null) {
+        // The session we were waiting on was replaced (freeze restart, crash
+        // restart). Follow the replacement instead of failing the player.
+        let _cur = hlsSessions[ch.id];
+        if (!_cur) { try { _cur = startHlsSession(ch, { keepAlive: !!ch.liveStreamId }); } catch (_) {} }
+        if (_cur && _cur !== session && _follow++ < 6 && waited <= 60000) {
+          session = _cur; session.lastRequest = Date.now();
+          m3u8 = path.join(session.dir, 'index.m3u8');
+          return setTimeout(tryServe, 50);
+        }
+        return res.status(503).send('Channel process exited or restarted before HLS was ready');
+      }
       if (fs.existsSync(m3u8)) { res.setHeader('Content-Type','application/vnd.apple.mpegurl'); res.setHeader('Cache-Control','no-cache'); res.setHeader('Access-Control-Allow-Origin','*'); return res.sendFile(m3u8); }
       waited+=50; if(waited>60000) return res.status(503).send('HLS not ready — startup timeout');
       setTimeout(tryServe, 50);
@@ -6094,7 +6436,9 @@ module.exports = function mountStreamForge(app, orion) {
     if (!session) return res.status(404).send('No session');
     session.lastRequest = Date.now();
     _noteViewer(req, req.params.channelId);
-    const segPath = path.join(session.dir, req.params.segment);
+    const _segName = req.params.segment;
+    if (path.basename(_segName) !== _segName || _segName.includes('..')) return res.status(400).send('Bad segment');
+    const segPath = path.join(session.dir, _segName);
     if (!fs.existsSync(segPath)) return res.status(404).send('Segment not found');
     const seg = req.params.segment;
     const isMp4 = seg.endsWith('.mp4') || seg.endsWith('.m4s');
@@ -6336,6 +6680,42 @@ module.exports = function mountStreamForge(app, orion) {
     xml += '</tv>'; res.send(xml);
   });
 
+  // Roku's guide is derived from the same generated schedule as xmltv.xml.
+  // It is deliberately outside /api so TV clients can read it without a
+  // bearer-token negotiation or an XML parser on the device.
+  app.get('/sf/roku-guide.json', (req, res) => {
+    const requested = new Set(String(req.query.channelIds || '')
+      .split(',').map(value => value.trim()).filter(Boolean));
+    const now = Date.now();
+    const channels = (sfDb.channels || []).filter(channel =>
+      channel.active !== false && (requested.size === 0 || requested.has(String(channel.id))));
+    const compact = program => {
+      if (!program) return null;
+      return {
+        title: program.title || program.item?.episodeTitle || program.item?.title || program.item?.seriesTitle || program.stream?.name || 'Untitled',
+        start: Number(program.start || program.startTime || 0),
+        stop: Number(program.end || program.endTime || program.stop || 0),
+        description: program.desc || program.description || program.item?.summary || '',
+      };
+    };
+    // Never call buildSchedule here. It can synchronously build days of
+    // playout for every channel, blocking Node long enough for Roku to abandon
+    // the request. getPlayoutNow is backed by the active engine and returns
+    // immediately, which is the correct source for the guide's NOW column.
+    const programs = channels.map(channel => {
+      const current = compact(getPlayoutNow(channel, now));
+      return {
+        channel: String(channel.id),
+        now: current,
+        next: null,
+        // Flat fields avoid Roku's unreliable nested associative-array access.
+        nowTitle: current?.title || '',
+        nextTitle: '',
+      };
+    });
+    res.set('Cache-Control', 'no-store').json({ generatedAt: now, programs });
+  });
+
   // ── Libraries ────────────────────────────────────────────────────────────────
   app.get('/api/sf/libraries', (req, res) => {
     // Prepend virtual Orion library entries so the UI shows them
@@ -6552,7 +6932,10 @@ module.exports = function mountStreamForge(app, orion) {
     if (!url) return res.status(400).json({ error:'url required' });
     try {
       // Try yt-dlp first
-      const ytdlp = execSync(`yt-dlp -g --no-playlist "${url}" 2>/dev/null`, { timeout:15000 }).toString().trim().split('\n')[0];
+      // Claude sec-fix: no shell, no option injection, does not block the server
+      if (!/^https?:\/\//i.test(String(url))) throw new Error('bad url');
+      const ytdlp = await new Promise((resolve) => require('child_process').execFile('yt-dlp', ['-g', '--no-playlist', '--', String(url)],
+        { timeout:15000, encoding:'utf8' }, (err, out) => resolve(err ? '' : String(out).trim().split('\n')[0])));
       if (ytdlp && ytdlp.startsWith('http')) return res.json({ streamUrl:ytdlp });
     } catch {}
     res.json({ streamUrl:null, error:'Could not extract stream URL. Try the direct .m3u8 URL.' });
@@ -6697,6 +7080,68 @@ module.exports = function mountStreamForge(app, orion) {
     if (req.query.to)   progs = progs.filter(p=>p.start < parseInt(req.query.to));
     res.json(progs); // no cap
   });
+  // Compact now/next guide for TV clients.  Returning the entire XMLTV database
+  // to a Roku is needlessly slow, so callers request only their visible channels.
+  app.get('/api/sf/epg/guide', (req, res) => {
+    const ids = [...new Set(String(req.query.channels || '')
+      .split(',').map(value => value.trim()).filter(Boolean))].slice(0, 100);
+    const channelIds = [...new Set(String(req.query.channelIds || '')
+      .split(',').map(value => value.trim()).filter(Boolean))].slice(0, 100);
+    const now = Date.now();
+    const compactProgram = program => {
+      if (!program) return null;
+      const item = program.item || null;
+      const stream = program.stream || null;
+      return {
+        title: program.title || item?.episodeTitle || item?.title || item?.seriesTitle || stream?.name || 'Untitled',
+        start: Number(program.start || program.startTime || 0),
+        stop: Number(program.stop || program.end || program.endTime || 0),
+        description: program.description || program.desc || item?.summary || '',
+      };
+    };
+    const importedGuide = channel => {
+      const programs = (sfDb.epg.programs || [])
+        .filter(program => String(program.channel || '') === channel)
+        .sort((a, b) => Number(a.start || 0) - Number(b.start || 0));
+      const currentIndex = programs.findIndex(program => Number(program.start || 0) <= now && Number(program.stop || 0) > now);
+      const nowProgram = currentIndex >= 0 ? programs[currentIndex] : null;
+      const nextProgram = currentIndex >= 0
+        ? (programs[currentIndex + 1] || null)
+        : (programs.find(program => Number(program.start || 0) > now) || null);
+      return { now: compactProgram(nowProgram), next: compactProgram(nextProgram) };
+    };
+    const output = ids.map(channel => {
+      const guide = importedGuide(channel);
+      return { channel, now: guide.now, next: guide.next };
+    });
+
+    // Orion-programmed channels (Barney Miller, Doc Martin, etc.) do not
+    // necessarily have an external XMLTV id.  Their own playout schedule is
+    // the authoritative guide, so return it by StreamForge channel id.
+    for (const channelId of channelIds) {
+      const ch = (sfDb.channels || []).find(entry => String(entry.id) === channelId);
+      if (!ch) { output.push({ channel: channelId, now: null, next: null }); continue; }
+      const imported = ch.epgChannelId ? importedGuide(String(ch.epgChannelId)) : { now: null, next: null };
+      let nowProgram = imported.now;
+      let nextProgram = imported.next;
+      if (!nowProgram || !nextProgram) {
+        try {
+          const schedule = buildSchedule(ch, now - 1000, now + (12 * 60 * 60 * 1000)) || [];
+          const currentIndex = schedule.findIndex(program => Number(program.start || program.startTime || 0) <= now && Number(program.end || program.endTime || program.stop || 0) > now);
+          const current = currentIndex >= 0 ? compactProgram(schedule[currentIndex]) : compactProgram(getPlayoutNow(ch, now));
+          const next = currentIndex >= 0
+            ? compactProgram(schedule[currentIndex + 1])
+            : compactProgram(schedule.find(program => Number(program.start || program.startTime || 0) > now));
+          if (!nowProgram) nowProgram = current;
+          if (!nextProgram) nextProgram = next;
+        } catch (error) {
+          console.warn('[SF/EPG] schedule lookup failed for ' + ch.name + ': ' + error.message);
+        }
+      }
+      output.push({ channel: channelId, now: nowProgram, next: nextProgram });
+    }
+    res.set('Cache-Control', 'no-store').json({ generatedAt: now, programs: output });
+  });
   app.delete('/api/sf/epg', (req, res) => {
     sfDb.epg = { channels:[], programs:[], importedAt:null, sourceName:'' }; saveAll(); res.json({ ok:true });
   });
@@ -6827,7 +7272,9 @@ module.exports = function mountStreamForge(app, orion) {
   app.get('/api/sf/schedule', (req, res) => {
     const fromMs = parseInt(req.query.from)||Date.now();
     const toMs   = parseInt(req.query.to)||(fromMs+86400000);
-    const schedule = sfDb.channels.filter(c=>c.active).map(ch => ({
+    // Claude 2026-11-06: optional ?channels=id1,id2 so orion-preseg can ask for a long window on a few channels only
+    const onlyCh = req.query.channels ? new Set(String(req.query.channels).split(',')) : null;
+    const schedule = sfDb.channels.filter(c=>c.active && (!onlyCh || onlyCh.has(c.id))).map(ch => ({
       channel: { id:ch.id, num:ch.num, name:ch.name, logo:ch.logo },
       programs: buildSchedule(ch, fromMs, toMs),
     }));
@@ -7354,35 +7801,10 @@ Do not repeat any show. Use all available shows spread across the week.`;
   app.post('/api/sf/reset/playout',  (req, res) => { sfDb.channels.forEach(ch=>{ch.playout=[];ch.liveStreamId=null;}); saveAll(); res.json({ok:true}); });
   app.post('/api/sf/reset/factory',  (req, res) => { sfDb.channels=[];sfDb.libraries=[];sfDb.media=[];sfDb.epg={channels:[],programs:[],importedAt:null,sourceName:''};saveAll(); res.json({ok:true}); });
 
+  // The existing mode-aware, batched prebuffer loop owns channel startup.
+  playoutEngine.start();
   console.log('[SF] All routes mounted at /api/sf/* and /sf/*');
 };
-
-// ── PlayoutEngine boot ────────────────────────────────────────────────────────
-setTimeout(() => {
-  try {
-    if (typeof playoutEngine !== 'undefined' && playoutEngine.init && !playoutEngine._inited) {
-      const channels = (typeof sfDb !== 'undefined' && sfDb && sfDb.channels) ? sfDb.channels : [];
-      playoutEngine.init({
-        channels: channels,
-        getChannels: () => channels,
-        getMediaById: (id) => {
-          try {
-            if (typeof _mediaById !== 'undefined' && _mediaById && _mediaById.get) return _mediaById.get(id);
-            if (typeof getMediaCombined === 'function') return getMediaCombined().find(m => m.id === id);
-          } catch (e) {}
-          return null;
-        },
-        getMediaCombined: typeof getMediaCombined === 'function' ? getMediaCombined : () => [],
-        pickNextEpisode: typeof pickNextEpisode === 'function' ? pickNextEpisode : null,
-      });
-      playoutEngine._inited = true;
-      if (playoutEngine.start) playoutEngine.start();
-      console.log('[PlayoutEngine] booted (' + channels.length + ' channels)');
-    }
-  } catch (e) {
-    console.error('[PlayoutEngine] init failed:', e && e.message ? e.message : e);
-  }
-}, 10000);
 
 // === [DBOPT_v1] cleanupPresegOrphans ===
 ;(function attachCleanup(){
@@ -7406,3 +7828,8 @@ setTimeout(() => {
     return dropped;
   };
 })();
+
+// Preserve helper exports on the exported mount function.
+module.exports.invalidateMediaCache = () => { if (_externalInvalidate) _externalInvalidate(); };
+module.exports.getSkippedItems = () => _skippedItems.slice();
+module.exports.invalidatePresegDoneSet = _invalidatePresegDoneSet;

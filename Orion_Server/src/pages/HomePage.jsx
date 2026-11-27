@@ -1,27 +1,18 @@
+import SeasonalCollections from '../components/SeasonalCollections';
+import { normalizeHomeLayout } from '../utils/homeLayout';
+import HomeHero from '../components/HomeHero';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../contexts/AppContext';
 import MediaCard from '../components/MediaCard';
 import { groupEpisodesToShows } from '../utils/helpers';
 const API = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? `http://${window.location.hostname}:3001/api` : `http://${window.location.hostname}:3001/api`;
-import { Play, Info, ChevronLeft, ChevronRight, Tv } from 'lucide-react';
-
-// Netflix-style hero — picks a random movie with a cached trailer
+import { Play, Info, ChevronLeft, ChevronRight } from 'lucide-react';
 
 // Show card for TV shows grid — with smart play button
 function ShowCard({ show, onSelect }) {
   const { playMedia } = useApp();
-  const [imgError, setImgError] = useState(false);
   const [nextEp, setNextEp] = useState(null);
   const cardRef = React.useRef(null);
-  const BASE = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? `http://${window.location.hostname}:3001` : `http://${window.location.hostname}:3001`;
-
-  const resolveImg = (url) => {
-    if (!url) return null;
-    if (url.startsWith('http')) return url;
-    if (url.startsWith('/api')) return BASE + url;
-    return null;
-  };
-  const posterUrl = !imgError ? resolveImg(show.thumbnail) : null;
 
   // Fetch next episode when card scrolls into view
   React.useEffect(() => {
@@ -30,7 +21,7 @@ function ShowCard({ show, onSelect }) {
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) {
         observer.disconnect();
-        fetch(`${BASE}/api/tv/next/${encodeURIComponent(show.showName)}`)
+        fetch(`${API}/tv/next/${encodeURIComponent(show.showName)}`)
           .then(r => r.json())
           .then(d => setNextEp(d.episode || null))
           .catch(() => setNextEp(null));
@@ -44,46 +35,19 @@ function ShowCard({ show, onSelect }) {
     e.stopPropagation();
     const playEp = (ep) => { if (ep?.filePath) playMedia({ ...ep, type: 'tvShows' }); };
     if (nextEp?.filePath) { playEp(nextEp); return; }
-    fetch(`${BASE}/api/tv/next/${encodeURIComponent(show.showName)}`)
+    fetch(`${API}/tv/next/${encodeURIComponent(show.showName)}`)
       .then(r => r.json())
       .then(d => {
         if (d.episode?.filePath) playEp(d.episode);
-        else fetch(`${BASE}/api/library/tvShows/byShow/${encodeURIComponent(show.showName)}`)
+        else fetch(`${API}/library/tvShows/byShow/${encodeURIComponent(show.showName)}`)
           .then(r => r.json()).then(d2 => playEp(d2.items?.[0]));
       }).catch(console.error);
   };
 
-  const epLabel = nextEp
-    ? `S${nextEp.seasonNum || 1}E${(nextEp.fileName||'').match(/[Ee](\d+)/)?.[1] || '1'}`
-    : null;
-
   return (
-    <div ref={cardRef} className="media-card" style={{ cursor: 'pointer' }}>
-      <div className="media-card-poster" onClick={() => onSelect?.(show)}>
-        {posterUrl ? (
-          <img src={posterUrl} alt={show.showName} loading="lazy" onError={() => setImgError(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-        ) : (
-          <div className="poster-placeholder">
-            <Tv size={28} color="var(--text-muted)" />
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', padding: '0 8px', lineHeight: 1.3 }}>{show.showName}</span>
-          </div>
-        )}
-        <div className="media-card-overlay">
-          <div className="play-btn" onClick={e => { e.stopPropagation(); handlePlay(e); }}
-            onMouseEnter={e => { e.currentTarget.style.background = '#f59e0b'; e.currentTarget.style.transform = 'scale(1.15)'; }}
-            onMouseLeave={e => { e.currentTarget.style.background = ''; e.currentTarget.style.transform = ''; }}
-            style={{ transition: 'background 0.15s, transform 0.15s' }}>
-            <Play size={20} fill="white" color="white" />
-          </div>
-        </div>
-      </div>
-      <div className="media-card-info" onClick={() => onSelect?.(show)}>
-        <div className="media-card-title" title={show.showName}>{show.showName}</div>
-        <div className="media-card-meta">
-          {show.year && <span>{show.year}</span>}
-          {show.rating && <span style={{ color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 2 }}>★ {show.rating}</span>}
-        </div>
-      </div>
+    <div ref={cardRef} className="media-card-row-item">
+      <MediaCard landscape item={{ ...show, type: 'tvShows' }} onClick={() => onSelect?.(show)}
+        onQuickPlay={handlePlay} />
     </div>
   );
 }
@@ -91,10 +55,8 @@ function ShowCard({ show, onSelect }) {
 export default function HomePage({ onSelect }) {
   const { library, setActiveSection, playMedia, API } = useApp();
   const [collections, setCollections] = useState([]);
-  const [heroMovie, setHeroMovie]     = useState(null);
   const [continueWatching, setContinueWatching] = useState([]);
   const [recentMovies2, setRecentMovies2] = useState([]);
-  const [recentTV, setRecentTV] = useState([]);
   const [recommendations, setRecommendations] = useState({ movies: [], tv: [] });
   const { settings } = useApp();
   const libSettings = settings?.libSettings || {};
@@ -120,6 +82,46 @@ export default function HomePage({ onSelect }) {
     }).catch(() => {});
   }, []);
 
+  const effectiveHomeLayout = normalizeHomeLayout(homeLayout);
+  const [featuredHolidays, setFeaturedHolidays] = useState([]);
+
+  const showCollections = libSettings.showCollections !== false &&
+    effectiveHomeLayout.some(section => section.id === 'collections' && section.visible);
+
+  useEffect(() => {
+    if (!showCollections) return;
+    const controller = new AbortController();
+    fetch(`${API}/collections?slim=1`, { signal: controller.signal })
+      .then(response => response.json())
+      .then(data => setCollections(Array.isArray(data.collections) ? data.collections.filter(collection => collection.type !== 'holiday') : []))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [API, showCollections]);
+
+  const showFeatured = effectiveHomeLayout.some(section => section.id === 'holidayCollections' && section.visible);
+
+  useEffect(() => {
+    if (!showFeatured) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      fetch(`${API}/autocollections/holidays/featured`, { signal: controller.signal })
+        .then(response => response.json())
+        .then(data => setFeaturedHolidays(Array.isArray(data.collections) ? data.collections : []))
+        .catch(() => {});
+    };
+    refresh();
+    const interval = setInterval(refresh, 60000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
+  }, [API, showFeatured]);
+
+  const openCollection = (id) => {
+    sessionStorage.setItem('orion_selected_collection', id);
+    setActiveSection('collections');
+  };
+
   const recentMovies      = library.movies?.slice(0, 14) || [];
   const recentMusic       = library.music?.slice(0, 14) || [];
   const recentMusicVideos = library.musicVideos?.slice(0, 14) || [];
@@ -142,26 +144,25 @@ export default function HomePage({ onSelect }) {
     return () => clearInterval(interval);
   }, [API]);
 
-  // Refresh New Episodes when library updates (auto-scan)
-  useEffect(() => {
-    const handler = () => {
-      fetch(`${API}/recently-released/tv?days=90`)
-        .then(r => r.json()).then(d => setRecentTV(d.items || [])).catch(() => {});
-    };
-    window.addEventListener('orion:library:updated', handler);
-    return () => window.removeEventListener('orion:library:updated', handler);
-  }, [API]);
+  const recentTV = React.useMemo(() => {
+    if (libSettings.showRecentlyReleasedTV === false) return [];
+    const cutoff = Date.now() - 90 * 86400000;
+    const newestByShow = new Map();
+    for (const episode of library.tvShows || []) {
+      const showName = episode.seriesTitle || episode.showName;
+      const added = Date.parse(episode.addedAt);
+      if (!showName || !(added >= cutoff)) continue;
+      const previous = newestByShow.get(showName);
+      if (!previous || added > previous.added) newestByShow.set(showName, { episode, added });
+    }
+    return [...newestByShow.values()].sort((a, b) => b.added - a.added).slice(0, 14).map(entry => entry.episode);
+  }, [library.tvShows, libSettings.showRecentlyReleasedTV]);
 
   // Fetch recently released and recommendations
   useEffect(() => {
-    const days = libSettings.recentlyReleasedDays || 90;
     if (libSettings.showRecentlyReleasedMovies !== false) {
       fetch(`${API}/recently-released/movies?months=${libSettings.recentlyReleasedDays === 30 ? 1 : libSettings.recentlyReleasedDays === 60 ? 2 : libSettings.recentlyReleasedDays === 90 ? 3 : libSettings.recentlyReleasedDays === 180 ? 6 : libSettings.recentlyReleasedDays === 365 ? 12 : 6}`)
         .then(r => r.json()).then(d => setRecentMovies2(d.items || [])).catch(() => {});
-    }
-    if (libSettings.showRecentlyReleasedTV !== false) {
-      fetch(`${API}/recently-released/tv?days=90`)
-        .then(r => r.json()).then(d => setRecentTV(d.items || [])).catch(() => {});
     }
     if (libSettings.showRecommendations !== false) {
       Promise.all([
@@ -170,7 +171,7 @@ export default function HomePage({ onSelect }) {
       ]).then(([movies, tv]) => setRecommendations({ movies: movies.items || [], tv: tv.items || [] }))
         .catch(() => {});
     }
-  }, [API, libSettings.showRecentlyReleasedMovies, libSettings.showRecentlyReleasedTV, libSettings.showRecommendations]);
+  }, [API, libSettings.showRecentlyReleasedMovies, libSettings.recentlyReleasedDays, libSettings.showRecommendations]);
 
   // Handler: shows open the TVShows page with that show selected
   // We pass the show object up — App.jsx will route to TV Shows page
@@ -182,39 +183,7 @@ export default function HomePage({ onSelect }) {
 
   return (
     <div style={{ paddingTop: 0, position:'relative', zIndex:0 }}>
-      {/* Hero content overlay — sits in the spacer area over the fixed video */}
-      <div style={{ height:520, position:'relative', display:'flex', alignItems:'flex-end', paddingBottom:60, paddingLeft:48 }}>
-        {heroMovie && (
-          <div style={{ maxWidth:540 }}>
-            <div style={{ fontSize:11, fontWeight:700, letterSpacing:2, textTransform:'uppercase',
-              color:'var(--accent)', marginBottom:10 }}>✦ NOW PLAYING</div>
-            <h1 style={{ fontSize:46, fontWeight:900, lineHeight:1.05, margin:'0 0 12px',
-              color:'white', textShadow:'0 2px 24px rgba(0,0,0,0.9)', letterSpacing:-0.5 }}>
-              {heroMovie.title}
-            </h1>
-            {heroMovie.overview && (
-              <p style={{ fontSize:13, color:'rgba(255,255,255,0.8)', lineHeight:1.65, margin:'0 0 20px',
-                textShadow:'0 1px 6px rgba(0,0,0,0.9)',
-                display:'-webkit-box', WebkitLineClamp:2, WebkitBoxOrient:'vertical', overflow:'hidden' }}>
-                {heroMovie.overview}
-              </p>
-            )}
-            <div style={{ display:'flex', gap:10 }}>
-              <button className="btn btn-primary" onClick={() => onSelect?.(heroMovie)}>
-                <Play size={16} fill="white" /> Play
-              </button>
-              <button className="btn btn-secondary" onClick={() => setActiveSection('movies')}>
-                Browse Library
-              </button>
-            </div>
-          </div>
-        )}
-        {/* Bottom fade — transitions hero into content below */}
-        <div style={{ position:'absolute', bottom:0, left:0, right:0, height:180,
-          background:'linear-gradient(to bottom, transparent 0%, rgba(10,10,18,0.97) 100%)',
-          pointerEvents:'none' }} />
-      </div>
-      {/* Background video — portalled to body so fixed positioning is never broken by overflow */}
+      <HomeHero onSelect={onSelect} />
 
       {/* Stats */}
       <div style={{ display: 'flex', gap: 12, padding: '20px 48px', borderBottom: '1px solid var(--border)', background:'var(--bg-primary)' }}>
@@ -235,7 +204,7 @@ export default function HomePage({ onSelect }) {
       </div>
 
       {/* Dynamic ordered sections */}
-      {homeLayout.filter(s => s.visible !== false).map(section => {
+      {effectiveHomeLayout.filter(s => s.visible !== false).map(section => {
         switch(section.id) {
           case 'continueWatching':
             return libSettings.showContinueWatching !== false && continueWatching.length > 0 ? (
@@ -252,7 +221,7 @@ export default function HomePage({ onSelect }) {
                           <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32 }}>{item.type === 'movie' ? '🎬' : '📺'}</div>
                         )}
                         <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 3, background: 'rgba(255,255,255,0.2)' }}>
-                          <div style={{ height: '100%', background: 'var(--accent)', width: `${item.progressPct}%` }} />
+                          <div style={{ height: '100%', background: 'var(--accent)', width: `${(item.progressPct ?? item.resumePct ?? 0)}%` }} />
                         </div>
                         <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0)', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background 0.2s' }}
                           onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.4)'}
@@ -267,8 +236,8 @@ export default function HomePage({ onSelect }) {
                       </div>
                       <div style={{ marginTop: 6 }}>
                         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
-                        {item.type === 'tvShow' && item.seasonNum && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>S{item.seasonNum}{item.episodeNum ? `E${item.episodeNum}` : ''} · {item.progressPct}% watched</div>}
-                        {item.type === 'movie' && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{item.progressPct}% watched</div>}
+                        {item.type === 'tvShow' && item.seasonNum && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>S{item.seasonNum}{item.episodeNum ? `E${item.episodeNum}` : ''} · {(item.progressPct ?? item.resumePct ?? 0)}% watched</div>}
+                        {item.type === 'movie' && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{(item.progressPct ?? item.resumePct ?? 0)}% watched</div>}
                       </div>
                       <style>{`.cw-play-icon { opacity: 0 } div:hover > div > .cw-play-icon { opacity: 1 !important }`}</style>
                     </div>
@@ -277,11 +246,15 @@ export default function HomePage({ onSelect }) {
               </div>
             ) : null;
 
+          case 'holidayCollections':
+            return <SeasonalCollections key={section.id} collections={featuredHolidays}
+              onSelect={onSelect} onOpen={openCollection} />;
+
           case 'recentMovies':
             return libSettings.showRecentMovies !== false && recentMovies.length > 0 ? (
               <div key={section.id} className="section-row">
                 <div className="section-header"><div className="section-title">🎬 Recent Movies</div><span className="section-link" onClick={() => setActiveSection('movies')}>See All →</span></div>
-                <div className="cards-scroll">{recentMovies.map(item => <MediaCard key={item.id} item={item} onClick={onSelect} />)}</div>
+                <div className="cards-scroll">{recentMovies.map(item => <MediaCard landscape key={item.id} item={item} onClick={onSelect} />)}</div>
               </div>
             ) : null;
 
@@ -302,7 +275,7 @@ export default function HomePage({ onSelect }) {
                     const typeColors = { 'auto-genre': '#10b981', 'auto-decade': '#8b5cf6', 'auto-year': '#f59e0b', 'manual': 'var(--accent)' };
                     const color = typeColors[col.type] || 'var(--accent)';
                     return (
-                      <div key={col.id} onClick={() => setActiveSection('collections')} style={{ flexShrink: 0, width: 180, borderRadius: 'var(--radius-lg)', overflow: 'hidden', cursor: 'pointer', background: 'var(--bg-card)', border: '1px solid var(--border)', transition: 'all 0.2s', scrollSnapAlign: 'start' }}
+                      <div key={col.id} onClick={() => openCollection(col.id)} style={{ flexShrink: 0, width: 180, borderRadius: 'var(--radius-lg)', overflow: 'hidden', cursor: 'pointer', background: 'var(--bg-card)', border: '1px solid var(--border)', transition: 'all 0.2s', scrollSnapAlign: 'start' }}
                         onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.borderColor = color; }}
                         onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.borderColor = 'var(--border)'; }}>
                         <div style={{ height: 100, background: `linear-gradient(135deg, ${color}22, var(--bg-tertiary))`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32 }}>
@@ -339,7 +312,7 @@ export default function HomePage({ onSelect }) {
             return libSettings.showRecentlyReleasedMovies !== false && recentMovies2.length > 0 ? (
               <div key={section.id} className="section-row">
                 <div className="section-header"><div className="section-title">🆕 Recently Released Movies</div><span className="section-link" onClick={() => setActiveSection('discover')}>Discover →</span></div>
-                <div className="cards-scroll">{recentMovies2.map(item => <MediaCard key={item.id} item={item} onClick={onSelect} />)}</div>
+                <div className="cards-scroll">{recentMovies2.map(item => <MediaCard landscape key={item.id} item={item} onClick={onSelect} />)}</div>
               </div>
             ) : null;
 
@@ -348,7 +321,7 @@ export default function HomePage({ onSelect }) {
               <div key={section.id} className="section-row">
                 <div className="section-header"><div className="section-title">📡 Recently Added Episodes</div><span className="section-link" onClick={() => setActiveSection('discover')}>Discover →</span></div>
                 <div className="cards-scroll">
-                  {recentTV.map(ep => <ShowCard key={ep.id} show={{ showName: ep.seriesTitle || ep.showName, thumbnail: ep.thumbnail, year: ep.year, rating: ep.rating, episodes: [] }} onSelect={onSelect} />)}
+                  {recentTV.map(ep => <ShowCard key={ep.id} show={{ showName: ep.seriesTitle || ep.showName, thumbnail: ep.thumbnail, backdrop: ep.backdrop, year: ep.year, rating: ep.rating, episodes: [] }} onSelect={handleShowSelect} />)}
                 </div>
               </div>
             ) : null;
@@ -357,7 +330,7 @@ export default function HomePage({ onSelect }) {
             return libSettings.showRecommendations !== false && recommendations.movies.length > 0 ? (
               <div key={section.id} className="section-row">
                 <div className="section-header"><div className="section-title">⭐ Recommended Movies</div><span className="section-link" onClick={() => setActiveSection('discover')}>Discover →</span></div>
-                <div className="cards-scroll">{recommendations.movies.slice(0, 14).map(item => <MediaCard key={item.id} item={item} onClick={onSelect} />)}</div>
+                <div className="cards-scroll">{recommendations.movies.slice(0, 14).map(item => <MediaCard landscape key={item.id} item={item} onClick={onSelect} />)}</div>
               </div>
             ) : null;
 
@@ -368,7 +341,7 @@ export default function HomePage({ onSelect }) {
                 <div className="cards-scroll">
                   {recommendations.tv.slice(0, 14).map(ep => {
                     const showName = ep.seriesTitle || ep.showName;
-                    return <ShowCard key={ep.id} show={{ showName, thumbnail: ep.thumbnail, year: ep.year, rating: ep.rating, episodes: [] }} onSelect={onSelect} />;
+                    return <ShowCard key={ep.id} show={{ showName, thumbnail: ep.thumbnail, backdrop: ep.backdrop, year: ep.year, rating: ep.rating, episodes: [] }} onSelect={onSelect} />;
                   })}
                 </div>
               </div>
@@ -377,78 +350,6 @@ export default function HomePage({ onSelect }) {
           default: return null;
         }
       })}
-        <div className="section-row">
-          <div className="section-header">
-            <div className="section-title">⏯ Continue Watching</div>
-          </div>
-          <div className="cards-scroll">
-            {continueWatching.map(item => (
-              <div key={item.id} style={{ position: 'relative', flexShrink: 0, width: 160, cursor: 'pointer' }}
-                onClick={() => {
-                  if (item.type === 'movie') onSelect?.(item);
-                  else {
-                    // Play from where they left off
-                    playMedia({ ...item, type: 'tvShows' });
-                  }
-                }}>
-                {/* Thumbnail */}
-                <div style={{ width: 160, height: 240, borderRadius: 8, overflow: 'hidden',
-                  background: 'var(--bg-card)', border: '1px solid var(--border)', position: 'relative' }}>
-                  {item.thumbnail ? (
-                    <img src={item.thumbnail.startsWith('/api') ? `http://${window.location.hostname}:3001${item.thumbnail}` : item.thumbnail}
-                      alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  ) : (
-                    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center',
-                      justifyContent: 'center', fontSize: 32 }}>
-                      {item.type === 'movie' ? '🎬' : '📺'}
-                    </div>
-                  )}
-                  {/* Progress bar */}
-                  <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 3,
-                    background: 'rgba(255,255,255,0.2)' }}>
-                    <div style={{ height: '100%', background: 'var(--accent)',
-                      width: `${item.progressPct}%` }} />
-                  </div>
-                  {/* Play overlay */}
-                  <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    transition: 'background 0.2s' }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.4)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0)'}>
-                    <div style={{ width: 36, height: 36, borderRadius: '50%',
-                      background: 'rgba(255,255,255,0.9)', display: 'flex',
-                      alignItems: 'center', justifyContent: 'center', opacity: 0,
-                      transition: 'opacity 0.2s, background 0.15s, transform 0.15s' }}
-                      className="cw-play-icon"
-                      onMouseEnter={e => { e.currentTarget.style.background = '#f59e0b'; e.currentTarget.style.transform = 'scale(1.15)'; }}
-                      onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.9)'; e.currentTarget.style.transform = 'scale(1)'; }}>
-                      <Play size={16} fill="black" color="black" />
-                    </div>
-                  </div>
-                </div>
-                {/* Info */}
-                <div style={{ marginTop: 6 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)',
-                    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.title}
-                  </div>
-                  {item.type === 'tvShow' && item.seasonNum && (
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                      S{item.seasonNum}{item.episodeNum ? `E${item.episodeNum}` : ''} · {item.progressPct}% watched
-                    </div>
-                  )}
-                  {item.type === 'movie' && (
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                      {item.progressPct}% watched
-                    </div>
-                  )}
-                </div>
-                <style>{`.cw-play-icon { opacity: 0 } div:hover > div > .cw-play-icon { opacity: 1 !important }`}</style>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Empty state */}
       {recentMovies.length === 0 && recentShows.length === 0 && recentMusic.length === 0 && (

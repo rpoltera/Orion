@@ -8,6 +8,7 @@ const path   = require('path');
 const fs     = require('fs');
 const { spawn, execFileSync } = require('child_process');
 const crypto = require('crypto');
+const { isDiscImage, probeDiscImage } = require('./services/disc-image');
 
 // Two-second segments give Roku and other HLS clients a quick first frame
 // without the long startup pause caused by the old ten-second segments.
@@ -44,11 +45,11 @@ function init(dataDir, ffmpegPath, encRef, coordinator = null) {
   console.log(`[HLS] Engine initialized. Cache: ${HLS_DIR}`);
 }
 
-function getSessionId(filePath, quality, audioTrack = 0, seekTime = 0) {
+function getSessionId(filePath, quality, audioTrack = 0, seekTime = 0, volumeLeveling = false) {
   // Audio changes and resume playback are separate FFmpeg jobs.  Keeping
   // them in the same session caused an audio switch to reuse the old stream.
   return crypto.createHash('md5')
-    .update(`${filePath}\0${quality}\0${audioTrack}\0${Math.floor(seekTime || 0)}`)
+    .update(`${filePath}\0${quality}\0${audioTrack}\0${Math.floor(seekTime || 0)}${volumeLeveling ? '\0level-v1' : ''}`)
     .digest('hex').slice(0, 12);
 }
 
@@ -138,14 +139,15 @@ function getEncoderArgs(encoder, tier, videoCodecHint, audioCodecHint, gpuId = n
     console.log('[HLS] Video: stream copy (already H.264)');
   } else {
     if (scale) {
-      // CUDA frames stay on the GPU all the way into NVENC.  The CPU scale
-      // filter would otherwise download every frame and waste several cores.
       if (encoder.includes('nvenc')) {
         const [width, height] = scale.split(':');
-        // Keep the decoded CUDA surface in its native hardware format.  Some
-        // FFmpeg builds cannot reconfigure scale_cuda when a format conversion
-        // is requested; NVENC accepts the native CUDA surface directly.
-        args.push('-vf', `scale_cuda=w=${width}:h=${height}`);
+        const cudaInput = NVDEC_VIDEO.has(String(videoCodecHint || '').toLowerCase());
+        // This FFmpeg build lacks the scale_cuda options Orion previously
+        // emitted.  Decode on NVDEC, then download only for the portable CPU
+        // scale filter before handing frames back to NVENC.
+        args.push('-vf', cudaInput
+          ? `hwdownload,format=nv12,scale=w=${width}:h=${height},format=yuv420p`
+          : `scale=w=${width}:h=${height},format=yuv420p`);
       } else {
         args.push('-vf', `scale=${scale}`);
       }
@@ -243,9 +245,13 @@ function waitForPlaylist(sessionId, timeoutMs = 10000) {
 
 
 // Start session without waiting — returns sessionId immediately
-function beginSession(filePath, quality = 'source', audioTrack = 0, seekTime = 0, videoCodec = null, audioCodec = null) {
+async function beginSession(filePath, quality = 'source', audioTrack = 0, seekTime = 0, videoCodec = null, audioCodec = null, volumeLeveling = false) {
+  // ORION_VOLUME_LEVELING_V1: explicit per-playback option; never modify source files.
+  volumeLeveling = volumeLeveling === true;
   if (!HLS_DIR) throw new Error('HLS engine is not initialized');
-  const sessionId = getSessionId(filePath, quality, audioTrack, seekTime);
+  const disc = isDiscImage(filePath) && !/^[a-z][a-z\d+.-]*:\/\//i.test(filePath)
+    ? await probeDiscImage(filePath) : null;
+  const sessionId = getSessionId(filePath, quality, audioTrack, seekTime, volumeLeveling);
 
   // Return existing if running
   const existing = sessions.get(sessionId);
@@ -264,36 +270,59 @@ function beginSession(filePath, quality = 'source', audioTrack = 0, seekTime = 0
     if (oldest) stopSession(oldest);
   }
 
-  const tier = QUALITY_TIERS[quality] || QUALITY_TIERS['source'];
-  const encoder = encoderRef?.value || 'libx264';
+  let tier = QUALITY_TIERS[quality] || QUALITY_TIERS['source'];
+  let encoder = disc ? 'libx264' : (encoderRef?.value || 'libx264');
   // Older Orion scans did not persist videoCodec/audioCodec.  Probe the file
   // here so those entries still get NVDEC rather than silently CPU-decoding.
-  const codecs = probeInputCodecs(filePath, videoCodec, audioCodec);
+  const codecs = disc ? {
+    video: disc.metadata.streams.find(stream => stream.codec_type === 'video')?.codec_name,
+    audio: disc.metadata.streams.filter(stream => stream.codec_type === 'audio')[audioTrack]?.codec_name,
+  } : (probeInputCodecs(filePath, videoCodec, audioCodec));
   const effectiveVideoCodec = codecs.video;
+  // ORION_HEVC_SOFTWARE_HOTFIX
+  const softwareHevc = quality === 'source' &&
+    /^hevc$|^h26[5]$|^hev1$|^hvc1$/i.test(effectiveVideoCodec || '') &&
+    /nvenc/i.test(encoder || '');
+  if (softwareHevc) {
+    encoder = 'libx264';
+    tier = QUALITY_TIERS['720p'];
+    console.log('[HLS] HEVC source playback uses CPU to avoid the stalled NVIDIA path');
+  }
   const effectiveAudioCodec = codecs.audio;
-  const playbackClaim = reservePlayback(sessionId, tier, effectiveVideoCodec, effectiveAudioCodec);
+  const playbackClaim = softwareHevc ? null : reservePlayback(sessionId, tier, effectiveVideoCodec, effectiveAudioCodec);
   const segDir = path.join(HLS_DIR, sessionId);
   if (!fs.existsSync(segDir)) fs.mkdirSync(segDir, { recursive: true });
 
   // Log the full FFmpeg command for debugging
   const args = ['-hide_banner', '-loglevel', 'error'];
-  if (seekTime > 0) args.push('-ss', String(seekTime));
+  if (seekTime > 0 && !disc?.seekAfterInput) args.push('-ss', String(seekTime));
   // H.264 stream-copy sessions do not decode video at all.  Avoid creating a
   // CUDA context for those sessions; that reduces their startup work and
   // leaves the GPU immediately available for HEVC/AV1 transcodes.
   if (needsEncoder(tier, effectiveVideoCodec, effectiveAudioCodec)) {
     args.push(...getNvdecArgs(encoder, effectiveVideoCodec, playbackClaim?.gpuId));
   }
-  args.push('-i', filePath);
+  if (softwareHevc) args.push('-threads', '4');
+  if (disc) args.push('-threads', '4');
+  args.push(...(disc?.options || []), '-i', disc?.source || filePath);
+  if (seekTime > 0 && disc?.seekAfterInput) args.push('-ss', String(seekTime));
 
   const encArgs = getEncoderArgs(encoder, tier, effectiveVideoCodec, effectiveAudioCodec, playbackClaim?.gpuId);
   args.push(...encArgs);
+  if (disc && !encArgs.includes('copy')) args.push('-pix_fmt', 'yuv420p', '-threads:v', '4');
+  if (softwareHevc) args.push('-pix_fmt', 'yuv420p', '-threads:v', '4');
 
   // Smart audio: copy if already AAC, else re-encode
-  const canCopyAudio = effectiveAudioCodec && COPY_AUDIO.has(effectiveAudioCodec.toLowerCase());
+  const canCopyAudio = !volumeLeveling && effectiveAudioCodec && COPY_AUDIO.has(effectiveAudioCodec.toLowerCase());
   const audioArgs = canCopyAudio
     ? ['-c:a', 'copy']
     : ['-c:a', 'aac', '-b:a', tier.audioBitrate, '-ac', '2', '-ar', '48000'];
+  if (volumeLeveling) {
+    // Downmix before measuring so the audible stereo output meets the target.
+    // Dynamic EBU R128 leveling: -18 LUFS, -2 dBTP, 9 LU range.
+    audioArgs.push('-af', 'aformat=channel_layouts=stereo,loudnorm=I=-18:TP=-2:LRA=9:linear=false');
+    console.log('[HLS] Volume leveling: enabled (-18 LUFS, -2 dBTP)');
+  }
   if (canCopyAudio) console.log('[HLS] Audio: stream copy (already AAC)');
 
   args.push(
@@ -317,7 +346,7 @@ function beginSession(filePath, quality = 'source', audioTrack = 0, seekTime = 0
 
   let proc;
   try {
-    proc = spawn(ffmpegExe, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    proc = spawn(disc?.ffmpegPath || ffmpegExe, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   } catch (error) {
     if (playbackClaim) playbackCoordinator?.release(playbackClaim.key);
     throw error;
@@ -355,7 +384,7 @@ function beginSession(filePath, quality = 'source', audioTrack = 0, seekTime = 0
 }
 
 async function startSession(filePath, quality = 'source', audioTrack = 0, seekTime = 0) {
-  const sessionId = beginSession(filePath, quality, audioTrack, seekTime);
+  const sessionId = await beginSession(filePath, quality, audioTrack, seekTime);
   const session = sessions.get(sessionId);
   const ready = await waitForSegments(session.segDir, 2, 30000);
   if (!ready) console.warn(`[HLS] Timeout waiting for segments: ${path.basename(filePath)}`);
@@ -384,6 +413,7 @@ function getPlaylist(sessionId) {
 function getSegment(sessionId, segmentFile) {
   const s = sessions.get(sessionId);
   if (!s) return null;
+  if (path.basename(segmentFile) !== segmentFile || segmentFile.includes('..')) return null;
   s.lastRequest = Date.now();
   if (s.playbackKey) playbackCoordinator?.touch(s.playbackKey);
   const p = path.join(s.segDir, segmentFile);

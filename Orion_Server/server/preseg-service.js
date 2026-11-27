@@ -36,6 +36,8 @@ function _ensureOrionDb() {
     const Database = require('better-sqlite3');
     const dbPath = process.env.ORION_DB || '/var/lib/orion/orion.db';
     _orionDb = new Database(dbPath);
+    // Claude 2026-11-06: same 64 MB WAL cap as Orion's own connection, so this writer cannot grow the WAL file either
+    try { _orionDb.pragma('journal_size_limit = 67108864'); } catch {}
     _orionDb.exec(`
       CREATE TABLE IF NOT EXISTS hls_status (
         mediaId TEXT PRIMARY KEY,
@@ -97,9 +99,12 @@ function loadConfig() {
       hwAccel: typeof inner.hwAccel === 'string' ? inner.hwAccel.toLowerCase() : 'cpu',
       gpuCount: Math.max(1, parseInt(inner.gpuCount, 10) || 1),
       daysAhead: Math.max(1, Math.min(30, parseInt(inner.daysAhead, 10) || 1)),
-      maxGpuPreseg: parseInt(inner.maxGpuPreseg, 10) || 4,
-      maxCpuPreseg: parseInt(inner.maxCpuPreseg, 10) || 2,
+      // 0 is a real setting (no GPU workers), so only fall back when unset.
+      maxGpuPreseg: Number.isFinite(parseInt(inner.maxGpuPreseg, 10)) ? parseInt(inner.maxGpuPreseg, 10) : 4,
+      maxCpuPreseg: Number.isFinite(parseInt(inner.maxCpuPreseg, 10)) ? parseInt(inner.maxCpuPreseg, 10) : 2,
       route10BitToCpu: inner.route10BitToCpu === true,
+      threadsPerWorker: Math.max(1, parseInt(inner.threadsPerWorker, 10) || 3),
+      excludePaths: inner.excludePaths,
 
       // Daily scheduled-media preseg
       dailyScheduleEnabled: inner.dailyScheduleEnabled === true,
@@ -224,6 +229,7 @@ function probe10Bit(filePath, callback) {
   ], { stdio: ['ignore', 'pipe', 'ignore'] });
   let out = '';
   p.stdout.on('data', d => { out += d.toString(); });
+  setTimeout(() => { try { p.kill('SIGKILL'); } catch {} }, 30000);
   p.on('exit', () => {
     const is10 = /\b10\b|main 10|p010|yuv420p10/i.test(out);
     const cm = out.toLowerCase().match(/^(h264|hevc|h265|mpeg2video|vp9|av1|mpeg4|wmv\d|vc1)\b/m);
@@ -246,61 +252,67 @@ function assignGpu() {
 }
 
 // === ffmpeg arg builder ===
-function buildFfmpegArgs(filePath, tempDir, useCpu, gpuId, is10, srcCodec) {
-  const args = ['-y'];
-  const useNvenc = !useCpu && cfg.hwAccel === 'nvenc';
-  // [FAST-PATH] If source is already h264 8-bit, stream-copy video (no encode at all)
-  const canStreamCopy = (srcCodec === 'h264') && !is10;
-  if (useNvenc && !canStreamCopy) {
-    args.push('-hwaccel', 'cuda', '-hwaccel_device', String(gpuId), '-hwaccel_output_format', 'cuda');
-  }
-  args.push('-i', filePath, '-map', '0:v:0', '-map', '0:a:0?');
-  if (canStreamCopy) {
-    args.push('-c:v', 'copy');
-  } else {
-    if (is10) {
-      if (useNvenc) args.push('-vf', 'scale_cuda=format=yuv420p');
-      else args.push('-pix_fmt', 'yuv420p');
-    }
-    if (useCpu || cfg.hwAccel === 'cpu') {
-      args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23');
-    } else if (cfg.hwAccel === 'nvenc') {
-      // p2 is faster than p4 (~2x throughput) with minimal visual diff at cq 23
-      args.push('-c:v', 'h264_nvenc', '-preset', 'p2', '-rc', 'vbr', '-cq', '23');
-    } else {
-      args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23');
-    }
-  }
-  // Audio was ending ~144ms short of video in every segment, so playing
-  // hundreds of them in sequence drifted badly — the deep-voice effect.
-  // aresample=async=1000 keeps audio locked to the video clock, and a
-  // fixed rate stops segments from different sources disagreeing.
-  // Re-encoding AAC to AAC adds encoder priming delay to every segment —
-  // ~144ms each, which accumulates into serious drift across an episode.
-  // Copy the audio when it is already AAC and stereo; only re-encode when
-  // a downmix is actually required.
-  const _srcAudio = (function () {
-    try {
-      const o = require('child_process').execSync(
-        'ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,channels -of csv=p=0 ' +
-        JSON.stringify(filePath), { encoding: 'utf8', timeout: 5000 }).trim().split('\n')[0];
-      const [codec, chans] = o.split(',');
-      return { codec: (codec || '').trim(), channels: parseInt(chans, 10) || 0 };
-    } catch (_) { return { codec: '', channels: 0 }; }
-  })();
+// Renditions are built in the playout engine's channel format (854x480,
+// 29.97 fps, H.264 with a keyframe every second, English AAC stereo 48 kHz),
+// so the engine can stream-copy them straight into a channel instead of
+// decoding and re-encoding the source live. Records carry PRESEG_FMT; the
+// engine ignores renditions in any other format.
+const PRESEG_FMT = 'channel-480p-v1';
+const OUT_W = 854, OUT_H = 480;
 
-  if (_srcAudio.codec === 'aac' && _srcAudio.channels <= 2) {
-    args.push('-c:a', 'copy');
-  } else {
-    args.push('-c:a', 'aac', '-b:a', '128k', '-ac', '2');
-  }
-  args.push(
+// Same track choice as the playout engine: the non-cover-art video stream,
+// the English audio track when one is tagged, and nothing at all when every
+// audio track is tagged with a real non-English language.
+function probeSource(filePath) {
+  const _st = fs.statSync(filePath);
+  const _pk = 'src:' + filePath + ':' + _st.size + ':' + _st.mtimeMs;
+  const _hit = probeCache[_pk];
+  if (_hit && _hit.v !== undefined) return _hit;
+  const out = require('child_process').execSync(
+    'ffprobe -v error -show_entries stream=index,codec_type,field_order:stream_tags=language:stream_disposition=attached_pic -of json ' +
+    JSON.stringify(filePath), { encoding: 'utf8', timeout: 30000 });
+  const all = JSON.parse(out).streams || [];
+  const v = all.find(s => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
+  const auds = all.filter(s => s.codec_type === 'audio');
+  const lang = s => String((s.tags && s.tags.language) || '').toLowerCase();
+  const isEng = s => ['eng', 'en', 'english'].includes(lang(s));
+  const a = auds.find(isEng) || auds[0];
+  const foreignOnly = auds.length > 0 && auds.every(s => lang(s) && !isEng(s) && !['und', 'unk', 'mis', 'zxx'].includes(lang(s)));
+  const _res = { v, a, foreignOnly };
+  probeCache[_pk] = _res;
+  saveProbeCache();
+  return _res;
+}
+
+function buildFfmpegArgs(filePath, tempDir, info) {
+  const interlaced = ['tt', 'bb', 'tb', 'bt'].includes(info.v.field_order);
+  const vf = [
+    interlaced ? 'bwdif=mode=send_frame:deint=interlaced' : null,
+    `scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
+    `pad=${OUT_W}:${OUT_H}:-1:-1`,
+    'setsar=1', 'fps=30000/1001', 'format=yuv420p',
+  ].filter(Boolean).join(',');
+  return [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-fflags', '+genpts+discardcorrupt',
+    '-i', filePath,
+    // Files with no audio get silence, so every rendition has the same streams.
+    ...(info.a ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
+    '-map', '0:' + info.v.index,
+    '-map', info.a ? '0:' + info.a.index : '1:a:0',
+    ...(info.a ? [] : ['-shortest']),
+    '-vf', vf,
+    '-af', 'aresample=async=1:first_pts=0',
+    '-c:v', 'libx264', '-preset', 'superfast', '-crf', '23', '-profile:v', 'high',
+    '-maxrate:v', '4M', '-bufsize:v', '8M',
+    '-g', '60', '-keyint_min', '60', '-sc_threshold', '0',
+    '-force_key_frames', 'expr:gte(t,n_forced*2)',
+    '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000',
     '-f', 'hls', '-hls_time', '6', '-hls_list_size', '0',
     '-hls_flags', 'independent_segments',
     '-hls_segment_filename', path.join(tempDir, 'seg%05d.ts'),
-    path.join(tempDir, 'index.m3u8')
-  );
-  return args;
+    path.join(tempDir, 'index.m3u8'),
+  ];
 }
 
 // === Move temp → NAS (sibling .hls dir of source file) ===
@@ -362,33 +374,30 @@ function runWorker(item, useCpu) {
     afterWorker(useCpu, _gpuId);   // release the slot reserved above
     return;
   }
-  probe10Bit(filePath, (probeResult) => {
-    const is10 = probeResult && probeResult.is10;
-    const codec = (probeResult && probeResult.codec) || '';
-    if (is10 && cfg.skip10Bit) {
-      console.log(`[Worker] 10-bit → convert: ${path.basename(filePath)}`);
-      presegDb[mediaId] = { ...(presegDb[mediaId] || {}), status: 'awaiting-convert', filePath, skippedAt: Date.now() };
-      // Hand off to convert-service. autoQueuePreseg=true brings it back here once 8-bit.
-      try {
-        const convReq = http.request({
-          host: '127.0.0.1', port: 3003, path: '/queue', method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
-        }, (cres) => { cres.resume(); });
-        convReq.on('error', (err) => console.log(`[Worker] convert handoff failed for ${mediaId}: ${err.message}`));
-        convReq.write(JSON.stringify({ mediaId, filePath }));
-        convReq.end();
-      } catch (err) {
-        console.log(`[Worker] convert handoff exception for ${mediaId}: ${err.message}`);
-      }
-      saveDb();
-      afterWorker(useCpu, _gpuId);   // release the slot reserved above
-      return;
-    }
-    actuallySpawn(item, useCpu, is10, codec, _gpuId);
-  });
+  // Every rendition is a CPU transcode to the channel format, so 8-bit,
+  // 10-bit, H.264 and HEVC sources all take the same path.
+  let info;
+  try {
+    info = probeSource(filePath);
+    if (!info.v) throw new Error('no video stream');
+  } catch (e) {
+    presegDb[mediaId] = { ...(presegDb[mediaId] || {}), status: 'error', filePath, error: 'probe: ' + e.message, failedAt: Date.now() };
+    writeHlsStatus(mediaId, 'error', { filePath, error: 'probe: ' + e.message });
+    saveDb();
+    afterWorker(useCpu, _gpuId);
+    return;
+  }
+  if (info.foreignOnly) {
+    // The engine skips these on air, so a rendition would never be played.
+    presegDb[mediaId] = { ...(presegDb[mediaId] || {}), status: 'skipped', filePath, error: 'no English audio', skippedAt: Date.now() };
+    saveDb();
+    afterWorker(useCpu, _gpuId);
+    return;
+  }
+  actuallySpawn(item, useCpu, info, _gpuId);
 }
 
-function actuallySpawn(item, useCpu, is10, srcCodec, reservedGpu) {
+function actuallySpawn(item, useCpu, info, reservedGpu) {
   const { mediaId, filePath } = item;
   // The slot was already reserved in runWorker; assigning and counting a
   // second one here is what let the worker count run away.
@@ -411,8 +420,8 @@ function actuallySpawn(item, useCpu, is10, srcCodec, reservedGpu) {
   try { fs.mkdirSync(tempDir, { recursive: true }); } catch {}
 
   console.log(`[Worker] ${mediaId} → GPU${gpuId} ${path.basename(filePath)}`);
-  const args = buildFfmpegArgs(filePath, tempDir, useCpu, gpuId, is10, srcCodec);
-  args.unshift('-threads', '2');
+  const args = buildFfmpegArgs(filePath, tempDir, info);
+  args.unshift('-threads', String(cfg.threadsPerWorker));
   const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
 
   let stderrTail = '';
@@ -439,7 +448,8 @@ function actuallySpawn(item, useCpu, is10, srcCodec, reservedGpu) {
             ...(presegDb[mediaId] || {}),
             status: 'done', filePath,
             doneAt: Date.now(),
-            hlsDir: _hlsDir
+            hlsDir: _hlsDir,
+            fmt: PRESEG_FMT
           };
           delete presegDb[mediaId].error;
           delete presegDb[mediaId].failedAt;
@@ -587,7 +597,10 @@ function clearHlsStatus(mediaId) {
   }
 }
 
-function removeEntryHls(mediaId, entry) {
+// Thousands of renditions at ~1,500 segment files each take many minutes to
+// delete on the pools; rmSync blocked the whole service (HTTP, drain) for
+// that long. Deletes go through the async API instead.
+async function removeEntryHls(mediaId, entry) {
   if (!entry) return false;
 
   const candidates = new Set();
@@ -609,7 +622,7 @@ function removeEntryHls(mediaId, entry) {
   for (const dir of candidates) {
     try {
       if (dir && fs.existsSync(dir)) {
-        fs.rmSync(dir, { recursive: true, force: true });
+        await fs.promises.rm(dir, { recursive: true, force: true });
         console.log('[DailyPreseg] Removed: ' + dir);
         removed = true;
       }
@@ -638,9 +651,67 @@ function _isExcludedPath(p) {
   for (const frag of list) if (p.includes(frag)) return true;
   return false;
 }
+// Every folder that can hold a .hls directory: the folder of each library
+// file (movies and TV episodes, all versions) plus anything presegDb knows.
+function _libraryDirs() {
+  const dirs = new Set();
+  const db = _ensureOrionDb();
+  if (db) {
+    for (const key of ['movies', 'tvShows']) {
+      try {
+        const row = db.prepare('SELECT value FROM kv_arrays WHERE key = ?').get(key);
+        for (const m of (row ? JSON.parse(row.value) : [])) {
+          if (m.filePath) dirs.add(path.dirname(m.filePath));
+          for (const v of (m.versions || [])) if (v && v.filePath) dirs.add(path.dirname(v.filePath));
+        }
+      } catch (e) {
+        console.error('[DailyPreseg] library read failed (' + key + '):', e.message);
+      }
+    }
+  }
+  for (const e of Object.values(presegDb)) if (e && e.filePath) dirs.add(path.dirname(e.filePath));
+  return dirs;
+}
+
+// Remove every rendition that is not for scheduled media, including ones
+// presegDb never tracked (older builds, the legacy <fileBase> layout).
+// Renditions being built right now are left alone.
+async function sweepUnscheduledHls(neededIds, dryRun, inScope) {
+  let scanned = 0, removed = 0, kept = 0;
+  const sample = [];
+  for (const dir of _libraryDirs()) {
+    if (!inScope(dir + '/')) continue;
+    const hls = path.join(dir, '.hls');
+    let entries;
+    try { entries = fs.readdirSync(hls); } catch { continue; }
+    scanned++;
+    for (const name of entries) {
+      const rec = presegDb[name];
+      if (rec && rec.status === 'processing') { kept++; continue; }
+      if (neededIds.has(name) && rec && rec.status === 'done' && rec.fmt === PRESEG_FMT) { kept++; continue; }
+      const full = path.join(hls, name);
+      removed++;
+      if (sample.length < 25) sample.push(full);
+      if (dryRun) continue;
+      try { await fs.promises.rm(full, { recursive: true, force: true }); }
+      catch (e) { console.error('[DailyPreseg] Failed removing ' + full + ': ' + e.message); }
+    }
+    if (!dryRun) {
+      try { if (!fs.readdirSync(hls).length) await fs.promises.rmdir(hls); } catch {}
+    }
+  }
+  console.log('[DailyPreseg] .hls sweep' + (dryRun ? ' (dry run)' : '') + ': ' + scanned +
+    ' folders, removed ' + removed + ', kept ' + kept);
+  return { foldersWithHls: scanned, removed, kept, sample };
+}
 
 async function runDailyScheduledPreseg(opts = {}) {
   const purge = opts.purge !== undefined ? !!opts.purge : cfg.purgeUnscheduled !== false;
+  const dryRun = opts.dryRun === true;
+  // A manual run can be limited to some trees (path prefixes); the nightly
+  // run covers everything.
+  const only = Array.isArray(opts.onlyPaths) && opts.onlyPaths.length ? opts.onlyPaths : null;
+  const inScope = p => !only || (!!p && only.some(pre => p.startsWith(pre)));
 
   const { from, to, days } = localDayWindow(new Date(), opts.days);
   console.log(
@@ -654,6 +725,7 @@ async function runDailyScheduledPreseg(opts = {}) {
   );
 
   const needed = new Map();
+  const nowMs = Date.now();
 
   for (const channel of Array.isArray(schedule) ? schedule : []) {
     const channelId = channel?.channel?.id || null;
@@ -667,44 +739,87 @@ async function runDailyScheduledPreseg(opts = {}) {
       // Excluded trees — music videos by default.
       if (_isExcludedPath(prog.filePath)) continue;
 
+      // Already aired: nothing left to play from a rendition.
+      if (prog.end && prog.end <= nowMs) continue;
+
+      if (!inScope(prog.filePath)) continue;
+
+      const prev = needed.get(prog.mediaId);
+      const start = prog.start || nowMs;
+      if (prev && prev.start <= start) continue;
       needed.set(prog.mediaId, {
         mediaId: prog.mediaId,
         filePath: prog.filePath,
-        channelId
+        channelId,
+        start
       });
     }
   }
 
+  // Claude 2026-11-06: single-show channels (Doc Martin, Barney Miller, ...) replay
+  // their whole series nonstop, so EVERY episode stays presegged and is never purged.
+  // Ask Orion for up to 30 days of those channels only, so the whole rotation is covered
+  // even when it is longer than daysAhead. If this lookup fails, skip the purge this run.
+  let skipPurge = false;
+  try {
+    const chs = await getJsonFromOrion('/api/sf/channels');
+    const list = Array.isArray(chs) ? chs : (chs && chs.channels) || [];
+    // One show only: a showTitle, its episode list, and no time blocks or playout list.
+    const single = list.filter(c => c && c.active !== false && c.seriesSchedule &&
+      c.seriesSchedule.showTitle && Array.isArray(c.seriesSchedule.episodes) && c.seriesSchedule.episodes.length &&
+      !(c.timeBlocks && c.timeBlocks.length) && !(c.playout && c.playout.length));
+    // Orion only builds schedules 7 days ahead, so read each channel's own episode
+    // list and look up file paths from the library (one request per show).
+    let added = 0;
+    for (const c of single) {
+      const show = c.seriesSchedule.showTitle;
+      const lib = await getJsonFromOrion('/api/library/tvShows/byShow/' + encodeURIComponent(show));
+      const eps = Array.isArray(lib) ? lib : (lib && (lib.episodes || lib.items)) || [];
+      const byId = new Map(), bySE = new Map();
+      for (const e of eps) {
+        if (!e || !e.filePath) continue;
+        if (e.id) byId.set(e.id, e);
+        if (e.season != null && e.episode != null && !bySE.has(e.season + '|' + e.episode)) bySE.set(e.season + '|' + e.episode, e);
+      }
+      let found = 0;
+      for (const ep of c.seriesSchedule.episodes) {
+        const it = byId.get(ep.mediaId) || bySE.get(ep.season + '|' + ep.episode);
+        if (!it) continue;
+        found++;
+        const mid = byId.has(ep.mediaId) ? ep.mediaId : it.id;
+        if (needed.has(mid)) continue;
+        if (/^https?:\/\//i.test(it.filePath) || _isExcludedPath(it.filePath) || !inScope(it.filePath)) continue;
+        // Built after everything that airs in the window.
+        needed.set(mid, { mediaId: mid, filePath: it.filePath, channelId: c.id, start: to + 1 });
+        added++;
+      }
+      // If most of a channel's episodes cannot be found, something is wrong: do not purge.
+      if (found < c.seriesSchedule.episodes.length * 0.5) {
+        skipPurge = true;
+        console.error('[DailyPreseg] ' + c.name + ': only ' + found + ' of ' + c.seriesSchedule.episodes.length +
+          ' episodes found in the library, skipping purge this run');
+      }
+    }
+    if (single.length) {
+      console.log('[DailyPreseg] Single-show channels kept whole: ' + single.map(c => c.name).join(', ') +
+        ' (+' + added + ' episodes beyond the ' + days + '-day window)');
+    }
+  } catch (e) {
+    skipPurge = true;
+    console.error('[DailyPreseg] Single-show channel lookup failed, skipping purge this run: ' + e.message);
+  }
+
   const neededIds = new Set(needed.keys());
 
-  console.log('[DailyPreseg] Unique local media scheduled today: ' + neededIds.size);
-
-  let purged = 0;
-  let dbRemoved = 0;
-
-  if (purge) {
-    // Do not remove an item while its ffmpeg worker is actually processing it.
-    for (const [mid, entry] of Object.entries(presegDb)) {
-      if (neededIds.has(mid)) continue;
-      if (entry && entry.status === 'processing') continue;
-
-      if (removeEntryHls(mid, entry)) purged++;
-
-      delete presegDb[mid];
-      clearHlsStatus(mid);
-      dbRemoved++;
-    }
-
-    // Remove yesterday / library-wide items from the waiting queue.
-    presegQueue = presegQueue.filter(q => neededIds.has(q.mediaId));
-    pendingCache = null;
-  }
+  console.log('[DailyPreseg] Unique local media scheduled from now through the window: ' + neededIds.size);
 
   let queued = 0;
   let alreadyDone = 0;
   let missing = 0;
 
-  for (const item of needed.values()) {
+  // Soonest-airing first, so what is on next gets built next.
+  const order = [...needed.values()].sort((a, b) => a.start - b.start);
+  for (const item of order) {
     if (!fs.existsSync(item.filePath)) {
       console.warn('[DailyPreseg] Scheduled source missing: ' + item.filePath);
       missing++;
@@ -713,28 +828,28 @@ async function runDailyScheduledPreseg(opts = {}) {
 
     const cur = presegDb[item.mediaId];
 
+    if (cur && cur.status === 'done' && cur.fmt === PRESEG_FMT &&
+        cur.hlsDir && fs.existsSync(path.join(cur.hlsDir, 'index.m3u8'))) {
+      alreadyDone++;
+      continue;
+    }
+    // Skipped (no English audio) stays skipped; nothing would play it.
+    if (cur && cur.status === 'skipped' && cur.error === 'no English audio') continue;
+
+    if (cur && cur.status === 'processing') continue;
+    if (presegQueue.some(q => q.mediaId === item.mediaId)) { queued++; continue; }
+
+    queued++;
+    if (dryRun) continue;
+
+    // Done in another format, or files gone: rebuild from scratch.
     if (cur && cur.status === 'done') {
-      // Confirm the actual HLS still exists.
-      const hlsDir =
-        cur.hlsDir ||
-        cur.segDir ||
-        path.join(path.dirname(item.filePath), '.hls', item.mediaId);
-
-      if (hlsDir && fs.existsSync(path.join(hlsDir, 'index.m3u8'))) {
-        alreadyDone++;
-        continue;
-      }
-
-      // DB says done but files are gone — requeue it.
-      delete presegDb[item.mediaId];
+      await removeEntryHls(item.mediaId, cur);
       clearHlsStatus(item.mediaId);
     }
 
-    if (presegDb[item.mediaId]?.status === 'processing') continue;
-    if (presegQueue.some(q => q.mediaId === item.mediaId)) continue;
-
     presegDb[item.mediaId] = {
-      ...(presegDb[item.mediaId] || {}),
+      ...(cur && cur.status !== 'done' ? cur : {}),
       status: 'queued',
       filePath: item.filePath,
       channelId: item.channelId,
@@ -747,23 +862,55 @@ async function runDailyScheduledPreseg(opts = {}) {
       filePath: item.filePath,
       priority: false
     });
-
-    queued++;
   }
 
-  saveDb();
-  pendingCache = null;
-  setImmediate(drain);
+  if (!dryRun) {
+    // Start building before the cleanup: deleting thousands of old
+    // renditions takes a long time and need not hold up what airs next.
+    saveDb();
+    pendingCache = null;
+    setImmediate(drain);
+  }
+
+  let dbRemoved = 0;
+  let sweep = null;
+
+  if (purge && !skipPurge) {
+    // Do not remove an item while its ffmpeg worker is actually processing it.
+    for (const [mid, entry] of Object.entries(presegDb)) {
+      if (neededIds.has(mid)) continue;
+      if (entry && entry.status === 'processing') continue;
+      if (!inScope(entry && entry.filePath)) continue;
+      dbRemoved++;
+      if (dryRun) continue;
+
+      await removeEntryHls(mid, entry);
+      delete presegDb[mid];
+      clearHlsStatus(mid);
+    }
+
+    if (!dryRun) {
+      // Remove yesterday / library-wide items from the waiting queue.
+      presegQueue = presegQueue.filter(q => neededIds.has(q.mediaId) || !inScope(q.filePath));
+      pendingCache = null;
+      saveDb();
+    }
+
+    sweep = await sweepUnscheduledHls(neededIds, dryRun, inScope);
+  }
 
   const result = {
     ok: true,
+    dryRun,
+    onlyPaths: only,
     date: new Date(from).toLocaleDateString(),
+    days,
     scheduled: neededIds.size,
     queued,
     alreadyDone,
     missing,
-    purged,
     dbRemoved,
+    sweep,
     purge
   };
 
@@ -1104,7 +1251,7 @@ app.put('/config', (req, res) => {
       root.services.preseg.enabled = req.body.enabled;
     }
     root.services.preseg.config = root.services.preseg.config || {};
-    for (const k of ['workers', 'skip10Bit', 'hwAccel', 'gpuCount', 'maxGpuPreseg', 'maxCpuPreseg', 'route10BitToCpu',
+    for (const k of ['workers', 'skip10Bit', 'hwAccel', 'gpuCount', 'maxGpuPreseg', 'maxCpuPreseg', 'route10BitToCpu', 'threadsPerWorker',
                       'dailyScheduleEnabled', 'dailyScheduleTime', 'purgeUnscheduled', 'daysAhead', 'excludePaths']) {
       if (k in req.body) root.services.preseg.config[k] = req.body[k];
     }
@@ -1138,6 +1285,20 @@ function start() {
     fs.mkdirSync(SF_DIR, { recursive: true });
     fs.mkdirSync(PRESEG_TEMP, { recursive: true });
   } catch (e) { console.error('[Service] mkdir:', e.message); }
+  // Claude 2026-11-06: nothing is being built yet at startup (processing items are reset to
+  // queued and start over), so temp folders left by the previous run are orphans. Remove the
+  // ones untouched for 2+ minutes (a killed ffmpeg from the old process has stopped writing).
+  try {
+    const cutoff = Date.now() - 120000;
+    let n = 0;
+    for (const name of fs.readdirSync(PRESEG_TEMP)) {
+      const full = path.join(PRESEG_TEMP, name);
+      let st; try { st = fs.statSync(full); } catch { continue; }
+      if (!st.isDirectory() || st.mtimeMs > cutoff) continue;
+      fs.rmSync(full, { recursive: true, force: true }); n++;
+    }
+    if (n) console.log('[Service] Removed ' + n + ' leftover temp folder(s) from the previous run');
+  } catch (e) { console.error('[Service] temp cleanup:', e.message); }
   loadDb();
   loadProbeCache();
   applyLimits();

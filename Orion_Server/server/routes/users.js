@@ -135,6 +135,8 @@ module.exports = function usersRoutes({ db, io, saveDB }) {
   // ── Content ratings ───────────────────────────────────────────────────────────
   router.get('/content-ratings', (_, res) => res.json({ ratings: RATING_ORDER }));
 
+  const _isAdmin = (req) => (req.orionUser && req.orionUser.role === 'admin');
+
   // ── Users ─────────────────────────────────────────────────────────────────────
   router.get('/users', (_, res) => res.json({ users: db.users.map(u => ({ ...u, pin: undefined, password: undefined })) }));
 
@@ -151,9 +153,11 @@ module.exports = function usersRoutes({ db, io, saveDB }) {
     if (db.users.find(u => u.name.toLowerCase() === name.toLowerCase())) return res.status(409).json({ error: 'User already exists' });
     const user = {
       id: uuidv4(), name, password: hashPin(String(credential)),
-      role: role || 'user', avatar: avatar || '👤',
-      groupIds: groupIds || [],
-      mediaAccess: mediaAccess || { all: false, movies: [], tvShows: [], music: [], musicVideos: [], collections: [], customLibraries: [], liveChannels: [], iptvChannels: [] },
+      // role/groupIds are security-relevant: only admins may set them
+      role: _isAdmin(req) ? (role || 'user') : 'user',
+      avatar: avatar || '👤',
+      groupIds: _isAdmin(req) ? (groupIds || []) : [],
+      mediaAccess: _isAdmin(req) ? (mediaAccess || { all: false, movies: [], tvShows: [], music: [], musicVideos: [], collections: [], customLibraries: [], liveChannels: [], iptvChannels: [] }) : { all: false, movies: [], tvShows: [], music: [], musicVideos: [], collections: [], customLibraries: [], liveChannels: [], iptvChannels: [] },
       maxRating: maxRating || null,
       createdAt: new Date().toISOString(),
     };
@@ -167,6 +171,13 @@ module.exports = function usersRoutes({ db, io, saveDB }) {
     if (idx === -1) return res.status(404).json({ error: 'Not found' });
     const { password, pin, ...updates } = req.body;
     const credential = password || pin;
+    // Self-service password change is fine; role/group/mediaAccess changes require admin
+    if (!_isAdmin(req)) {
+      delete updates.role;
+      delete updates.groupIds;
+      delete updates.mediaAccess;
+      delete updates.maxRating;
+    }
     if (credential) updates.password = hashPin(String(credential));
     db.users[idx] = { ...db.users[idx], ...updates };
     saveDB();
@@ -174,13 +185,18 @@ module.exports = function usersRoutes({ db, io, saveDB }) {
   });
 
   router.delete('/users/:id', (req, res) => {
-    if (req.params.id === 'admin') return res.status(403).json({ error: 'Cannot delete admin' });
+    if (!_isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
+    const target = db.users.find(u => u.id === req.params.id);
+    if (!target) return res.status(404).json({ error: 'Not found' });
+    if (target.role === 'admin' && db.users.filter(u => u.role === 'admin').length <= 1)
+      return res.status(403).json({ error: 'Cannot delete the last admin' });
     db.users = db.users.filter(u => u.id !== req.params.id);
     saveDB();
     res.json({ ok: true });
   });
 
   router.put('/users/:id/access', (req, res) => {
+    if (!_isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     const user = db.users.find(u => u.id === req.params.id);
     if (!user) return res.status(404).json({ error: 'Not found' });
     user.mediaAccess = { ...user.mediaAccess, ...req.body };
@@ -206,6 +222,7 @@ module.exports = function usersRoutes({ db, io, saveDB }) {
   router.get('/groups', (_, res) => res.json({ groups: db.groups || [] }));
 
   router.post('/groups', (req, res) => {
+    if (!_isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     const { name, color, mediaAccess } = req.body;
     if (!name) return res.status(400).json({ error: 'name required' });
     const group = {
@@ -220,6 +237,7 @@ module.exports = function usersRoutes({ db, io, saveDB }) {
   });
 
   router.put('/groups/:id', (req, res) => {
+    if (!_isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     const idx = (db.groups || []).findIndex(g => g.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Not found' });
     db.groups[idx] = { ...db.groups[idx], ...req.body };
@@ -228,6 +246,7 @@ module.exports = function usersRoutes({ db, io, saveDB }) {
   });
 
   router.put('/groups/:id/access', (req, res) => {
+    if (!_isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     const group = (db.groups || []).find(g => g.id === req.params.id);
     if (!group) return res.status(404).json({ error: 'Not found' });
     group.mediaAccess = { ...group.mediaAccess, ...req.body };
@@ -236,6 +255,7 @@ module.exports = function usersRoutes({ db, io, saveDB }) {
   });
 
   router.delete('/groups/:id', (req, res) => {
+    if (!_isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     db.groups = (db.groups || []).filter(g => g.id !== req.params.id);
     db.users.forEach(u => { u.groupIds = (u.groupIds || []).filter(id => id !== req.params.id); });
     saveDB();

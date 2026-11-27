@@ -1,3 +1,4 @@
+import { buildPlaybackQueue } from '../utils/playbackQueue';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { applyTheme } from '../themes/themes';
 
@@ -159,42 +160,37 @@ export function AppProvider({ children }) {
   }, [fetchLibrary, fetchLibraryPaths, notify]);
 
   // ── Player ──────────────────────────────────────────────────────────────────
-  const playMedia = useCallback((item, queue = []) => {
-    setNowPlaying(item);
+  // ORION_MUSIC_QUEUE_V1
+  const mediaQueueRef = useRef([]);
+  const queueIndexRef = useRef(-1);
+
+  const playMedia = useCallback((item, suppliedQueue = []) => {
+    const { queue, index } = buildPlaybackQueue(item, suppliedQueue, library.music || []);
+    mediaQueueRef.current = queue;
+    queueIndexRef.current = index;
+    setMediaQueue(queue);
+    setQueueIndex(index);
+    setNowPlaying(queue[index]);
     setPlayerOpen(true);
-    if (queue.length > 0) {
-      setMediaQueue(queue);
-      setQueueIndex(queue.findIndex(t => t.id === item.id));
-    } else {
-      setMediaQueue([item]);
-      setQueueIndex(0);
-    }
-  }, []);
-
-  const mediaQueueRef  = React.useRef([]);
-  const queueIndexRef  = React.useRef(-1);
-
-  // Keep refs in sync with state
-  React.useEffect(() => { mediaQueueRef.current = mediaQueue; }, [mediaQueue]);
-  React.useEffect(() => { queueIndexRef.current = queueIndex; }, [queueIndex]);
+  }, [library.music]);
 
   const playNext = useCallback(() => {
-    const q = mediaQueueRef.current;
-    const i = queueIndexRef.current;
-    const next = i + 1;
-    if (next < q.length) {
+    const queue = mediaQueueRef.current;
+    const next = queueIndexRef.current + 1;
+    if (next < queue.length) {
+      queueIndexRef.current = next;
       setQueueIndex(next);
-      setNowPlaying(q[next]);
+      setNowPlaying(queue[next]);
     }
   }, []);
 
   const playPrev = useCallback(() => {
-    const q = mediaQueueRef.current;
-    const i = queueIndexRef.current;
-    const prev = i - 1;
-    if (prev >= 0) {
-      setQueueIndex(prev);
-      setNowPlaying(q[prev]);
+    const queue = mediaQueueRef.current;
+    const previous = queueIndexRef.current - 1;
+    if (previous >= 0) {
+      queueIndexRef.current = previous;
+      setQueueIndex(previous);
+      setNowPlaying(queue[previous]);
     }
   }, []);
   const closePlayer = useCallback(() => {

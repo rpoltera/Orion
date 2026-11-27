@@ -6,9 +6,12 @@
 
 const path   = require('path');
 const fs     = require('fs');
+const crypto = require('crypto');
+const ffmpeg = require('fluent-ffmpeg');
 const { v4: uuidv4 } = require('uuid');
 
 const VIDEO_EXTS = ['.mp4','.mkv','.avi','.mov','.wmv','.flv','.m4v','.ts','.m2ts','.webm','.3gp','.mpg','.mpeg'];
+const MOVIE_EXTS = [...VIDEO_EXTS, '.iso'];
 const AUDIO_EXTS = ['.mp3','.flac','.aac','.wav','.ogg','.m4a','.wma','.opus','.aiff','.alac'];
 
 const EXTRAS_FOLDERS = /^(featurettes?|extras?|trailers?|interviews?|scenes?|shorts?|behind.the.scenes?|deleted.scenes?|specials?|samples?|subtitles?|subs?|bonus|behindthescenes|featurette)$/i;
@@ -32,6 +35,7 @@ function getQualityScore(fileName) {
 }
 
 function cleanTitle(filename) {
+  filename = filename.replace(/\.iso$/i, '');
   const cleaned = filename
     .replace(/\.(mkv|mp4|avi|mov|wmv|flv|m4v|ts|m2ts|webm|mpeg|mpg|3gp)$/i, '')
     .replace(/\b(1080p|720p|480p|4k|2160p|uhd|bluray|blu-ray|bdrip|brrip|webrip|web-dl|webdl|hdtv|x264|x265|h264|h265|hevc|avc|dvdrip|hdrip|remux|hdr|hdr10|dts|aac|ac3|eac3|truehd|atmos|repack|proper|extended|theatrical|directors\.cut|unrated)\b.*/gi, '')
@@ -172,6 +176,81 @@ function deduplicateMedia(items) {
 
 // ── Directory Scanner ─────────────────────────────────────────────────────────
 
+// ORION_MUSIC_TAGS_AND_ART_FIX
+const MUSIC_ART_DIR = "/var/lib/orion/music-art";
+
+function audioTag(tags, ...names) {
+  if (!tags) return null;
+  const entries = Object.entries(tags);
+  for (const wanted of names) {
+    const found = entries.find(([key]) => key.toLowerCase() === wanted.toLowerCase());
+    if (found && String(found[1] || '').trim()) return String(found[1]).trim();
+  }
+  return null;
+}
+
+function audioNumber(value) {
+  const number = parseInt(String(value || '').split('/')[0], 10);
+  return Number.isFinite(number) ? number : null;
+}
+
+function extractEmbeddedMusicArt(filePath, probe) {
+    // ORION_MUSIC_ALBUM_ART_BACKFILL
+    // Reuse a cover already extracted for this album before inspecting the
+    // current track. Many albums embed artwork in only one audio file.
+    fs.mkdirSync(MUSIC_ART_DIR, { recursive: true });
+    const key = crypto.createHash('sha1').update(path.dirname(filePath)).digest('hex');
+    const output = path.join(MUSIC_ART_DIR, `${key}.jpg`);
+    if (fs.existsSync(output)) return Promise.resolve(output);
+
+    const picture = (probe.streams || []).find(stream =>
+      stream?.disposition?.attached_pic === 1 ||
+      /cover|album/i.test(String(stream?.tags?.title || stream?.tags?.comment || ''))
+    );
+    if (!picture) return Promise.resolve(null);
+  const temporary = path.join(MUSIC_ART_DIR, `${key}.${process.pid}.tmp.jpg`);
+
+  return new Promise(resolve => {
+    ffmpeg(filePath)
+      .outputOptions(['-map 0:v:0', '-frames:v 1', '-q:v 2'])
+      .on('end', () => {
+        try { fs.renameSync(temporary, output); resolve(output); }
+        catch { try { fs.unlinkSync(temporary); } catch {} resolve(fs.existsSync(output) ? output : null); }
+      })
+      .on('error', () => { try { fs.unlinkSync(temporary); } catch {} resolve(null); })
+      .save(temporary);
+  });
+}
+
+function readMusicMetadata(filePath, needArtwork) {
+  return new Promise(resolve => {
+    ffmpeg.ffprobe(filePath, async (error, probe) => {
+      if (error || !probe) return resolve(null);
+      const streamTags = (probe.streams || []).find(stream => stream.codec_type === 'audio')?.tags || {};
+      const tags = { ...streamTags, ...(probe.format?.tags || {}) };
+      const date = audioTag(tags, 'date', 'year', 'originaldate');
+      const yearMatch = String(date || '').match(/(?:19|20)\d{2}/);
+      let artworkPath = null;
+      if (needArtwork) artworkPath = await extractEmbeddedMusicArt(filePath, probe);
+      resolve({
+        title: audioTag(tags, 'title'),
+        artist: audioTag(tags, 'artist', 'performer'),
+        album: audioTag(tags, 'album'),
+        albumArtist: audioTag(tags, 'album_artist', 'albumartist'),
+        musicTagGenres: [...new Set(
+          (audioTag(tags, 'genre', 'genres') || '')
+            .split(/[;\x00]+/).map(value => value.trim()).filter(Boolean)
+        )],
+        year: yearMatch ? parseInt(yearMatch[0], 10) : null,
+        trackNumber: audioNumber(audioTag(tags, 'track', 'tracknumber')),
+        discNumber: audioNumber(audioTag(tags, 'disc', 'discnumber')),
+        duration: Number.isFinite(Number(probe.format?.duration)) ? Math.round(Number(probe.format.duration)) : null,
+        artworkPath,
+      });
+    });
+  });
+}
+
 async function scanDirectory(dirPath, type = 'movies', { onProgress, findLocalImages, findLocalMetadata, decodeHtmlEntities } = {}) {
   const results = [];
   let fileCount = 0;
@@ -199,15 +278,20 @@ async function scanDirectory(dirPath, type = 'movies', { onProgress, findLocalIm
         const ext = path.extname(entry.name).toLowerCase();
         // [BAK-FILTER] Skip backup files left over from convert-service
         if (/\.bak\./.test(entry.name) || /\.bak$/.test(entry.name)) continue;
-        const isVideo = VIDEO_EXTS.includes(ext);
+        // [BACKUP-NAME-FILTER] Skip Orion/Tdarr temp and backup copies so they never become library items
+        if (/\.orion-(backup|normalizing)\./i.test(entry.name) || /-TdarrCacheFile-/i.test(entry.name)) continue;
+        const isVideo = (type === 'movies' ? MOVIE_EXTS : VIDEO_EXTS).includes(ext);
         const isAudio = AUDIO_EXTS.includes(ext);
         if ((type === 'music' && isAudio) || (type !== 'music' && isVideo)) {
           let size = 0;
           try { size = fs.statSync(fullPath).size; } catch {}
 
-          const localImgs = findLocalImages ? findLocalImages(fullPath) : null;
-          const localMeta = findLocalMetadata ? findLocalMetadata(fullPath) : null;
-          const quickPoster  = localImgs?.poster  ? `/api/localimage?path=${encodeURIComponent(localImgs.poster)}`  : null;
+          const localImgs = findLocalImages ? findLocalImages(fullPath, type) : null;
+          // Audio tags, not movie/TV NFO files, are authoritative for Music.
+          const localMeta = type === 'music' ? null : (findLocalMetadata ? findLocalMetadata(fullPath) : null);
+          const audioMeta = type === 'music' ? await readMusicMetadata(fullPath, !localImgs?.poster) : null;
+          const posterPath = localImgs?.poster || audioMeta?.artworkPath || null;
+          const quickPoster = posterPath ? `/api/localimage?path=${encodeURIComponent(posterPath)}` : null;
           const quickBackdrop = localImgs?.fanart ? `/api/localimage?path=${encodeURIComponent(localImgs.fanart)}` : null;
 
           const dec = decodeHtmlEntities || (s => s);
@@ -216,9 +300,12 @@ async function scanDirectory(dirPath, type = 'movies', { onProgress, findLocalIm
 
           results.push({
             id:         uuidv4(),
-            title:      dec(localMeta?.title || musicVideo?.title || cleanTitle(entry.name)),
-            artist:     type === 'musicVideos' ? (localMeta?.artist || musicVideo?.artist || null) : undefined,
-            album:      type === 'musicVideos' ? (localMeta?.album || null) : undefined,
+            title:      dec(localMeta?.title || audioMeta?.title || musicVideo?.title || cleanTitle(entry.name)),
+            artist:     type === 'music' ? (audioMeta?.artist || null) : (type === 'musicVideos' ? (localMeta?.artist || musicVideo?.artist || null) : undefined),
+            album:      type === 'music' ? (audioMeta?.album || null) : (type === 'musicVideos' ? (localMeta?.album || null) : undefined),
+              albumArtist: type === 'music' ? (audioMeta?.albumArtist || null) : undefined,
+              trackNumber: type === 'music' ? (audioMeta?.trackNumber || null) : undefined,
+              discNumber: type === 'music' ? (audioMeta?.discNumber || null) : undefined,
             seriesTitle: type === 'tvShows' ? extractShowName(fullPath) : undefined,
             seasonNum: (() => {
               if (type !== 'tvShows') return undefined;
@@ -236,18 +323,20 @@ async function scanDirectory(dirPath, type = 'movies', { onProgress, findLocalIm
             thumbnail:  quickPoster,
             backdrop:   quickBackdrop,
             overview:   localMeta?.overview || null,
-            year:       localMeta?.year || extractYear(entry.name),
+            year:       localMeta?.year || audioMeta?.year || extractYear(entry.name),
             rating:     localMeta?.rating || null,
-            runtime:    localMeta?.runtime || null,
-            genres:     localMeta?.genres?.length ? localMeta.genres : inferredGenres,
+            runtime:    type === 'music' ? (audioMeta?.duration || null) : (localMeta?.runtime || null),
+            genres:     type === 'music' ? (audioMeta?.musicTagGenres?.length ? audioMeta.musicTagGenres : (localMeta?.genres || [])) : (localMeta?.genres?.length ? localMeta.genres : inferredGenres),
             cast:       localMeta?.cast   || [],
             studios:    localMeta?.studios || [],
             tmdbId:     localMeta?.tmdbId  || null,
             imdbId:     localMeta?.imdbId  || null,
             contentRating: localMeta?.mpaa || null,
-            metadataFetched: type === 'musicVideos'
-              ? !!(localMeta?.title && localMeta?.artist && localMeta?.year)
-              : !!(localMeta?.title),
+            metadataFetched: type === 'music'
+                ? !!(audioMeta?.title || audioMeta?.artist || audioMeta?.album)
+                : (type === 'musicVideos'
+                  ? !!(localMeta?.title && localMeta?.artist && localMeta?.year)
+                  : !!(localMeta?.title)),
           });
 
           fileCount++;
@@ -261,6 +350,18 @@ async function scanDirectory(dirPath, type = 'movies', { onProgress, findLocalIm
   };
 
   await walk(dirPath);
+  if (type === 'music') {
+    // Apply any cover found in an album folder to every track in it.
+    // This also fills tracks scanned before the artwork-bearing file.
+    for (const item of results) {
+      if (item.thumbnail || !item.filePath) continue;
+      const key = crypto.createHash('sha1').update(path.dirname(item.filePath)).digest('hex');
+      const albumArt = path.join(MUSIC_ART_DIR, `${key}.jpg`);
+      if (fs.existsSync(albumArt)) {
+        item.thumbnail = `/api/localimage?path=${encodeURIComponent(albumArt)}`;
+      }
+    }
+  }
   return results;
 }
 
@@ -283,6 +384,7 @@ function getFolderMtime(folderPath) {
 }
 
 module.exports = {
+  MOVIE_EXTS,
   VIDEO_EXTS,
   AUDIO_EXTS,
   QUALITY_RANK,

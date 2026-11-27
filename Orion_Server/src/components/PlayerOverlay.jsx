@@ -8,6 +8,12 @@ const DIRECT_MP4_VIDEO_CODECS = new Set(['h264', 'avc', 'avc1', 'x264']);
 const DIRECT_MP4_AUDIO_CODECS = new Set(['aac', 'mp4a', 'mp4a-40-2']);
 const DIRECT_WEBM_VIDEO_CODECS = new Set(['vp8', 'vp9', 'av1']);
 const DIRECT_WEBM_AUDIO_CODECS = new Set(['opus', 'vorbis']);
+function canStreamHevc() {
+  const mediaSource = window.ManagedMediaSource || window.MediaSource;
+  return Hls.isSupported() && ['hvc1.1.6.L153.B0', 'hvc1.2.4.L153.B0']
+    .some(codec => mediaSource?.isTypeSupported(`video/mp4; codecs="${codec}"`));
+}
+
 export default function PlayerOverlay() {
   const { nowPlaying, closePlayer, API, playNext, playPrev, queueIndex, mediaQueue } = useApp();
   console.log('[PlayerOverlay] MOUNTED, nowPlaying:', nowPlaying?.title);
@@ -44,14 +50,7 @@ export default function PlayerOverlay() {
   const [settingsTab, setSettingsTab] = useState('audio');
   const [addingChapter, setAddingChapter] = useState(false);
   const [newChapterTitle, setNewChapterTitle] = useState('');
-  const [_streamUrl, _setStreamUrl]    = useState('');
-  const streamUrl = _streamUrl;
-  const setStreamUrl = React.useCallback((url) => {
-    if (url && url !== _streamUrl) {
-      console.log('[setStreamUrl CALLED]', { url: url.slice(-100), stack: new Error().stack.split('\n').slice(1,4).join(' | ') });
-    }
-    _setStreamUrl(url);
-  }, [_streamUrl]);
+  const [streamUrl, setStreamUrl] = useState('');
   const hideTimeout = useRef(null);
   const saveTimer   = useRef(null);
   const clientLogTimes = useRef(new Map());
@@ -80,6 +79,7 @@ export default function PlayerOverlay() {
   // direct-play formats that Chromium can actually decode; everything else
   // goes through Orion's fast fragmented-MP4 transcode stream.
   const isDirectPlayable = (
+    AUDIO_EXTS.has(ext) ||
     (['.mp4', '.m4v'].includes(ext)
       && DIRECT_MP4_VIDEO_CODECS.has(videoCodec)
       && DIRECT_MP4_AUDIO_CODECS.has(audioCodec))
@@ -88,6 +88,7 @@ export default function PlayerOverlay() {
       && DIRECT_WEBM_AUDIO_CODECS.has(audioCodec))
   );
   const [hlsSessionId, setHlsSessionId] = React.useState(null);
+  const [hevcCopy, setHevcCopy] = useState(false);
   const [liveSessionId, setLiveSessionId] = React.useState(null);
   const hlsRef = React.useRef(null);
   const buildStreamUrl = useCallback((track = 0) => {
@@ -101,17 +102,19 @@ export default function PlayerOverlay() {
     // Selecting another track needs the server stream so FFmpeg can map it.
     return isDirectPlayable && track === 0 ? base : `${base}&transcode=1&audio=${track}`;
   }, [nowPlaying, API, isDirectPlayable]);
-  const startHLS = useCallback(async (filePath, track = 0, seekTime = 0) => {
+  const startHLS = useCallback(async (filePath, track, seekTime, signal, allowHevc) => {
     try {
       const usePlaybackApi = Boolean(nowPlaying?.id);
       const resp = await fetch(`${API}${usePlaybackApi ? '/playback/start' : '/hls/start'}`, {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...(usePlaybackApi ? { mediaId: nowPlaying.id } : { filePath }),
           quality: 'source',
           audioTrack: track,
           seekTime,
+          allowHevc,
           videoCodec: nowPlaying?.videoCodec || null,
           audioCodec: nowPlaying?.audioCodec || null,
         })
@@ -119,36 +122,51 @@ export default function PlayerOverlay() {
       const data = await resp.json();
       if (!data.ok) throw new Error(data.error || 'HLS start failed');
       const playlistUrl = `${API}/hls/${data.sessionId}/index.m3u8`;
-      for (let i = 0; i < 120; i++) {
+      const playback = { sessionId: data.sessionId, playlistUrl, hevcCopy: data.hevcCopy === true };
+      if (data.ready) return playback;
+      for (let i = 0; i < (playback.hevcCopy ? 20 : 120); i++) {
         await new Promise(r => setTimeout(r, 500));
+        if (signal.aborted) return null;
         try {
-          const check = await fetch(playlistUrl);
+          const check = await fetch(playlistUrl, { signal });
           if (check.ok) {
             const text = await check.text();
-            if (text.includes('.ts')) {
-              setHlsSessionId(data.sessionId);
-              return playlistUrl;
-            }
+            if (/^seg\d+\.(?:ts|m4s)$/m.test(text)) return playback;
           }
         } catch {}
       }
+      if (playback.hevcCopy) {
+        fetch(`${API}/hls/${data.sessionId}`, { method: 'DELETE' }).catch(() => {});
+      }
       throw new Error('HLS playlist never became ready');
     } catch (e) {
-      console.warn('[HLS] Failed, falling back to direct stream:', e.message);
+      if (!signal.aborted) console.warn('[HLS] Failed, falling back to direct stream:', e.message);
     }
     return null;
   }, [API, nowPlaying]);
-  const loadHLS = useCallback(async (filePath, track = 0, seekTime = 0) => {
+  const hlsStartRef = useRef(null);
+  const loadHLS = useCallback(async function load(filePath, track = 0, seekTime = 0, allowHevc = canStreamHevc()) {
     const v = videoRef.current;
     if (!v) return;
-    const playlistUrl = await startHLS(filePath, track, seekTime);
-    if (!playlistUrl) {
+    hlsStartRef.current?.abort();
+    const controller = new AbortController();
+    hlsStartRef.current = controller;
+    let playback = await startHLS(filePath, track, seekTime, controller.signal, allowHevc);
+    if (!playback && allowHevc && !controller.signal.aborted) {
+      playback = await startHLS(filePath, track, seekTime, controller.signal, false);
+    }
+    if (controller.signal.aborted) return;
+    hlsStartRef.current = null;
+    if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null; }
+    setHlsSessionId(playback?.sessionId || null);
+    setHevcCopy(playback?.hevcCopy === true);
+    if (!playback) {
       const url = buildStreamUrl(track) + (seekTime > 0 ? `&seek=${Math.floor(seekTime)}` : '');
       setStreamUrl(url);
       return;
     }
+    const { playlistUrl } = playback;
     if (Hls.isSupported()) {
-      if (hlsRef.current) { hlsRef.current.destroy(); }
       const hls = new Hls({
         maxBufferLength: 60,
         maxMaxBufferLength: 120,
@@ -168,6 +186,17 @@ export default function PlayerOverlay() {
       // auto-start left Chromium fetching only the manifest for some MKV
       // sessions, which looked like an endless player spinner.
       let hlsReadyTimer = null;
+      const retryWithTranscode = () => {
+        if (hlsRef.current !== hls) return;
+        const resumeAt = seekTime + (v.currentTime || 0);
+        hlsRef.current = null;
+        hls.destroy();
+        setHlsSessionId(null);
+        setHevcCopy(false);
+        setPlaying(false);
+        setLoading(true);
+        void load(filePath, track, resumeAt, false);
+      };
       hls.on(Hls.Events.MEDIA_ATTACHED, () => {
         hls.loadSource(playlistUrl);
         hls.startLoad(-1);
@@ -184,6 +213,10 @@ export default function PlayerOverlay() {
           if (hlsReadyTimer) clearTimeout(hlsReadyTimer);
           clog('ERROR HLS fatal', { type: data.type, detail: data.details });
           console.error('[HLS] Fatal error:', data.type, data.details);
+          if (playback.hevcCopy) {
+            retryWithTranscode();
+            return;
+          }
           if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
             hls.startLoad();
             return;
@@ -203,6 +236,10 @@ export default function PlayerOverlay() {
       hlsReadyTimer = setTimeout(() => {
         if (hlsRef.current !== hls) return;
         clog('ERROR HLS manifest timeout', { playlistUrl });
+        if (playback.hevcCopy) {
+          retryWithTranscode();
+          return;
+        }
         hls.destroy();
         hlsRef.current = null;
         setError('HLS stream did not become ready.');
@@ -221,22 +258,22 @@ export default function PlayerOverlay() {
   }, [startHLS, buildStreamUrl]);
   React.useEffect(() => {
     return () => {
+      hlsStartRef.current?.abort();
       if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null; }
-      if (hlsSessionId) {
-        fetch(`${API}/hls/${hlsSessionId}`, { method: 'DELETE' }).catch(() => {});
-      }
-      if (liveSessionId) {
-        fetch(`${API}/stream/live/${liveSessionId}`, { method: 'DELETE' }).catch(() => {});
-      }
     };
-  }, [hlsSessionId, liveSessionId, API]);
+  }, []);
+  React.useEffect(() => () => {
+    if (hlsSessionId) fetch(`${API}/hls/${hlsSessionId}`, { method: 'DELETE' }).catch(() => {});
+  }, [hlsSessionId, API]);
+  React.useEffect(() => () => {
+    if (liveSessionId) fetch(`${API}/stream/live/${liveSessionId}`, { method: 'DELETE' }).catch(() => {});
+  }, [liveSessionId, API]);
   useEffect(() => {
+    hlsStartRef.current?.abort();
     if (!nowPlaying) return;
     if (hlsRef.current) { try { hlsRef.current.destroy(); } catch {} hlsRef.current = null; }
-    if (hlsSessionId) {
-      fetch(`${API}/hls/${hlsSessionId}`, { method: 'DELETE' }).catch(() => {});
-      setHlsSessionId(null);
-    }
+    setHlsSessionId(null);
+    setHevcCopy(false);
     setError(null); setLoading(true); setPlaying(false);
     setProgress(0); setCurrentTime(0); setDuration(0); setBuffered(0);
     seekOffset.current = 0;
@@ -308,7 +345,7 @@ export default function PlayerOverlay() {
       return;
     }
 
-    const isManagedHls = /\/hls\/[^/]+\/index\.m3u8(?:\?|$)/.test(streamUrl);
+    const isManagedHls = hlsRef.current && /\/hls\/[^/]+\/index\.m3u8(?:\?|$)/.test(streamUrl);
 
     // hls.js owns media.src (a blob: URL).  Replacing it with the playlist URL
     // here would tear down the source buffer immediately after it starts.
@@ -596,8 +633,6 @@ export default function PlayerOverlay() {
   const isMusicVideo = nowPlaying?.type === 'musicVideos';
   const albumArt     = nowPlaying?.thumbnail ? (nowPlaying.thumbnail.startsWith('http') ? nowPlaying.thumbnail : `${API.replace('/api','')}${nowPlaying.thumbnail}`) : null;
   if (isMusic) {
-    const audioHasPrev = hasPrev;
-    const audioHasNext = hasNext;
     return (
       <div onMouseMove={resetHide}
         style={{ display:'flex', background:'#0a0a14', position:'fixed', inset:0, zIndex:9000 }}>
@@ -608,7 +643,7 @@ export default function PlayerOverlay() {
           {albumArt
             ? <>
                 <img src={albumArt} alt="" style={{ position:'absolute', inset:0, width:'100%', height:'100%', objectFit:'cover', filter:'blur(40px) brightness(0.35)', transform:'scale(1.1)' }} />
-                <img src={albumArt} alt="" style={{ position:'absolute', top:'50%', left:'50%', transform:'translate(-50%, -50%)', width:'72%', aspectRatio:'1', objectFit:'cover', borderRadius:16, boxShadow:'0 32px 80px rgba(0,0,0,0.8)', zIndex:1,
+                <img src={albumArt} alt={`${nowPlaying?.album || nowPlaying?.title || "Track"} cover`} style={{ position:'absolute', top:'50%', left:'50%', transform:'translate(-50%, -50%)', width:'72%', aspectRatio:'1', objectFit:'cover', borderRadius:16, boxShadow:'0 32px 80px rgba(0,0,0,0.8)', zIndex:1,
                   animation: playing ? 'musicPulse 3s ease-in-out infinite' : 'none' }} />
               </>
             : <div style={{ width:'100%', height:'100%', display:'flex', alignItems:'center', justifyContent:'center', fontSize:100, opacity:0.15 }}>🎵</div>
@@ -642,17 +677,17 @@ export default function PlayerOverlay() {
               onChange={e => { const v=parseFloat(e.target.value); setVolume(v); if(videoRef.current) videoRef.current.volume=v; }}
               style={{ width:80, accentColor:'var(--accent)', cursor:'pointer' }} />
             <div style={{ flex:1 }} />
-            <button onClick={() => hasPrev ? playPrev() : seekTo(0)}
+            <button title="Previous track" aria-label="Previous track" onClick={() => hasPrev ? playPrev() : seekTo(0)}
               style={{ background:'none', border:'none', color: hasPrev?'white':'rgba(255,255,255,0.25)', cursor:'pointer', fontSize:24 }}>⏮</button>
             <button onClick={() => seekTo(Math.max(0, currentTime - 10))}
               style={{ background:'none', border:'none', color:'rgba(255,255,255,0.7)', cursor:'pointer', fontSize:20 }}>⏪</button>
-            <button onClick={togglePlay}
+            <button title={playing ? "Pause" : "Play"} aria-label={playing ? "Pause" : "Play"} onClick={togglePlay}
               style={{ width:56, height:56, borderRadius:'50%', background:'var(--accent)', border:'none', color:'white', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 0 24px var(--accent-glow)' }}>
               {playing ? <Pause size={24}/> : <Play size={24} fill="white"/>}
             </button>
             <button onClick={() => seekTo(Math.min(dur, currentTime + 10))}
               style={{ background:'none', border:'none', color:'rgba(255,255,255,0.7)', cursor:'pointer', fontSize:20 }}>⏩</button>
-            <button onClick={() => hasNext && playNext()}
+            <button title="Next track" aria-label="Next track" disabled={!hasNext} onClick={() => hasNext && playNext()}
               style={{ background:'none', border:'none', color: hasNext?'white':'rgba(255,255,255,0.25)', cursor: hasNext?'pointer':'default', fontSize:24 }}>⏭</button>
             <div style={{ flex:1 }} />
             <div style={{ fontSize:11, color:'rgba(255,255,255,0.2)' }}>{ext.replace('.','').toUpperCase()}</div>
@@ -731,7 +766,7 @@ export default function PlayerOverlay() {
         <div>
           <div className="player-title">{nowPlaying?.title || 'Now Playing'}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, display: 'flex', gap: 10 }}>
-            <span>{ext.replace('.','').toUpperCase()} • {isDirectPlayable ? '▶ Direct' : '⚡ Transcode'}</span>
+            <span>{ext.replace('.','').toUpperCase()} • {isDirectPlayable ? '▶ Direct' : hevcCopy ? '▶ Direct Stream' : '⚡ Transcode'}</span>
             {audioTracks.length > 1 && <span style={{ color:'var(--accent)' }}>🎵 {audioTracks.length} audio</span>}
             {allChapters.length > 0 && <span style={{ color:'var(--accent)' }}>📖 {allChapters.length} chapters</span>}
           </div>
@@ -848,7 +883,7 @@ export default function PlayerOverlay() {
             <div style={{ fontSize:14, color:'var(--text-secondary)' }}>
               {(nowPlaying?.url && !nowPlaying?.filePath)
                 ? 'Connecting to live stream…'
-                : isNative ? 'Loading...' : `Transcoding ${ext.replace('.','').toUpperCase()} → MP4...`}
+                : 'Starting playback…'}
             </div>
             <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
           </div>

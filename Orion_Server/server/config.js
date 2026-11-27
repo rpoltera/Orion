@@ -108,7 +108,16 @@ function updateConfig(updates) {
 }
 
 function updateSettings(updates) {
-  settings = { ...settings, ...updates };
+  // Defuse prototype-pollution / meta-key writes from untrusted clients.
+  const clean = {};
+  if (updates && typeof updates === 'object') {
+    for (const [k, v] of Object.entries(updates)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (typeof k !== 'string' || k.length > 100) continue;
+      clean[k] = v;
+    }
+  }
+  settings = { ...settings, ...clean };
   saveConfig();
 }
 

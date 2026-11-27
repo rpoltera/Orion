@@ -1,0 +1,188 @@
+.orion-card-trailer,
+.orion-idle-trailer {
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  overflow: hidden;
+}
+
+.orion-card-trailer {
+  position: fixed;
+  z-index: 90;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  cursor: pointer;
+  box-shadow: 0 16px 42px rgb(0 0 0 / 55%);
+}
+
+.orion-idle-trailer {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: center;
+  width: min(100%, 860px);
+  margin-block: 16px 24px;
+}
+
+.orion-trailer-video {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0b0e14;
+}
+
+.orion-trailer-video video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.orion-trailer-video button,
+.orion-trailer-loading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.orion-trailer-loading {
+  color: #fff;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.orion-trailer-copy {
+  padding: 13px 16px 16px;
+  display: grid;
+  gap: 5px;
+}
+
+.orion-trailer-copy strong,
+.orion-trailer-title {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.orion-trailer-title {
+  justify-self: start;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orion-trailer-title:hover {
+  text-decoration: underline;
+}
+
+.orion-trailer-copy span,
+.orion-trailer-copy p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.orion-trailer-copy p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.orion-idle-trailer--hero {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.orion-idle-trailer--hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgb(5 8 19 / 84%), rgb(5 8 19 / 32%) 54%, transparent 85%),
+    linear-gradient(0deg, var(--bg-primary), transparent 48%),
+    linear-gradient(180deg, rgb(5 8 19 / 58%), transparent 38%);
+}
+
+.orion-idle-trailer--hero .orion-trailer-video {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+}
+
+.orion-idle-trailer--hero video,
+.orion-trailer-hero-art img {
+  object-fit: cover;
+  object-position: center 38%;
+}
+
+.orion-idle-trailer--hero video {
+  object-position: center 18%;
+}
+
+.orion-idle-trailer--hero .orion-trailer-video button {
+  z-index: 3;
+  right: var(--tv-library-gutter, 24px);
+  left: auto;
+  transform: translateY(-50%);
+}
+
+.orion-idle-trailer--hero .orion-trailer-copy,
+.orion-trailer-hero-art strong {
+  position: absolute;
+  z-index: 2;
+  left: var(--tv-library-gutter, 24px);
+  bottom: 66px;
+  color: #fff;
+}
+
+.orion-idle-trailer--hero .orion-trailer-copy {
+  max-width: min(540px, calc(100% - 2 * var(--tv-library-gutter, 24px)));
+  padding: 0;
+}
+
+.orion-idle-trailer--hero .orion-trailer-copy strong {
+  font-size: clamp(24px, 3.4vw, 46px);
+}
+
+.orion-idle-trailer--hero .orion-trailer-copy span,
+.orion-idle-trailer--hero .orion-trailer-copy p {
+  color: rgb(255 255 255 / 86%);
+  font-size: 14px;
+}
+
+.orion-trailer-hero-art {
+  position: absolute;
+  inset: 0;
+  background: var(--bg-tertiary);
+}
+
+.orion-trailer-hero-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 650px) {
+  .orion-idle-trailer {
+    grid-template-columns: 1fr;
+  }
+
+  .orion-idle-trailer--hero .orion-trailer-copy p {
+    font-size: 12px;
+  }
+}

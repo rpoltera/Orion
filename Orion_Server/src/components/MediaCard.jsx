@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../contexts/AppContext';
+import { useCardTrailer } from './TrailerPreviews';
 import { Film, Tv, Music, Video } from 'lucide-react';
 
 const BASE = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? `http://${window.location.hostname}:3001` : `http://${window.location.hostname}:3001`;
@@ -61,15 +62,24 @@ function OverlayBadge({ label, color, position, style: badgeStyle }) {
   return <div style={baseStyle}>{label}</div>;
 }
 
-export default function MediaCard({ item, onClick, wide }) {
+export default function MediaCard({ item, onClick, onQuickPlay, wide, landscape }) {
   const { playMedia } = useApp();
-  const [imgErr, setImgErr] = useState(false);
+  const [failedBackdrop, setFailedBackdrop] = useState(null);
+  const [failedThumbnail, setFailedThumbnail] = useState(null);
+  const cardEvents = useCardTrailer(item, () => {
+    if (onClick) onClick(item);
+    else if (playMedia) playMedia(item);
+  });
   if (!item) return null;
 
   const thumbUrl = resolveImg(item.thumbnail);
+  const backdropUrl = landscape && !item.coverArt ? resolveImg(item.backdrop) : null;
+  const useBackdrop = backdropUrl && failedBackdrop !== backdropUrl;
   const isVideo  = ['movies','tvShows','musicVideos'].includes(item.type);
   const isSquare = item.type === 'music';
-  const posterUrl = imgErr ? null : thumbUrl;
+  const posterUrl = useBackdrop ? backdropUrl : thumbUrl !== failedThumbnail ? thumbUrl : null;
+  const hasPosterOnly = landscape && !useBackdrop && Boolean(posterUrl);
+  const title = item.seriesTitle || item.showName || item.title;
 
   const cfg = getOverlayConfig();
   const overlayPos   = cfg.overlayPosition || 'top-left';
@@ -154,24 +164,22 @@ export default function MediaCard({ item, onClick, wide }) {
 
   const PlaceholderIcon = item.type === 'tvShows' ? Tv : item.type === 'music' ? Music : item.type === 'musicVideos' ? Video : Film;
 
-  const handleClick = () => {
-    if (onClick) onClick(item);
-    else if (playMedia) playMedia(item);
-  };
-
   return (
-    <div className="media-card" onClick={handleClick}
-      style={{ width: wide ? '100%' : undefined }}>
+    <div className={landscape ? 'media-card media-card--landscape' : 'media-card'} {...cardEvents}
+      style={{ width: wide && !landscape ? '100%' : undefined }}>
       <div className="media-card-poster"
-        style={{ aspectRatio: isSquare ? '1' : wide ? '16/9' : '2/3', position: 'relative' }}>
+        style={{ aspectRatio: isSquare ? '1' : wide || landscape ? '16/9' : '2/3', position: 'relative' }}>
+        {hasPosterOnly && (
+          <img className="media-card-poster-fill" src={posterUrl} alt="" aria-hidden="true" loading="lazy" />
+        )}
         {posterUrl
-          ? <img src={posterUrl} alt={item.title} loading="lazy" onError={() => setImgErr(true)}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ? <img className={hasPosterOnly ? 'media-card-poster-foreground' : undefined}
+              src={posterUrl} alt={landscape ? '' : item.title} loading="lazy"
+              onError={() => useBackdrop ? setFailedBackdrop(backdropUrl) : setFailedThumbnail(thumbUrl)}
+              style={{ width: '100%', height: '100%', objectFit: hasPosterOnly ? 'contain' : 'cover' }} />
           : <div className="poster-placeholder">
               <PlaceholderIcon size={28} />
-              <span style={{ fontSize: 10, textAlign: 'center', padding: '0 6px', lineHeight: 1.3 }}>
-                {item.seriesTitle || item.showName || item.title}
-              </span>
+              {!landscape && <span style={{ fontSize: 10, textAlign: 'center', padding: '0 6px', lineHeight: 1.3 }}>{title}</span>}
             </div>
         }
 
@@ -201,7 +209,7 @@ export default function MediaCard({ item, onClick, wide }) {
           alignItems: 'center', justifyContent: 'center', transition: 'background 0.2s' }}
           onMouseEnter={e => { e.currentTarget.style.background = 'rgba(0,0,0,0.45)'; const pb = e.currentTarget.querySelector('.pb'); if (pb) pb.style.opacity = '1'; }}
           onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0,0,0,0)';    const pb = e.currentTarget.querySelector('.pb'); if (pb) pb.style.opacity = '0'; }}>
-          <div className="pb" onClick={e => { e.stopPropagation(); if (playMedia) playMedia(item); }}
+          <div className="pb" onClick={e => { e.stopPropagation(); if (onQuickPlay) onQuickPlay(e); else playMedia?.(item); }}
             onMouseEnter={e => { e.currentTarget.style.background = '#f59e0b'; e.currentTarget.style.transform = 'scale(1.15)'; }}
             onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.9)'; e.currentTarget.style.transform = 'scale(1)'; }}
             style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(255,255,255,0.9)',
@@ -225,21 +233,25 @@ export default function MediaCard({ item, onClick, wide }) {
         )}
       </div>
 
-      <div className="media-card-info">
-        <div style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
-          {item.seriesTitle || item.showName || item.title}
-        </div>
-        {(item.year || item.artist) && (
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2,
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {item.artist || item.year}
+      {landscape ? (
+        <div className="media-card-title-bar" title={title}><span>{title}</span></div>
+      ) : (
+        <div className="media-card-info">
+          <div style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
+            {title}
           </div>
-        )}
-        {item.rating && (
-          <div style={{ fontSize: 10, color: '#fbbf24', marginTop: 1 }}>★ {item.rating}</div>
-        )}
-      </div>
+          {(item.year || item.artist) && (
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2,
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {item.artist || item.year}
+            </div>
+          )}
+          {item.rating && (
+            <div style={{ fontSize: 10, color: '#fbbf24', marginTop: 1 }}>★ {item.rating}</div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

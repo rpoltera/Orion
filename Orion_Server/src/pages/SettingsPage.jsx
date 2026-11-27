@@ -3,8 +3,10 @@ import { useApp } from '../contexts/AppContext';
 import { themes } from '../themes/themes';
 import { FolderOpen, Trash2, RefreshCw, HardDrive, Palette, BookOpen, Cpu, Info, GitBranch, ExternalLink, Key, CheckCircle, Bug, Download, Trash, Bot, Zap, AlertCircle, ToggleLeft, ToggleRight, Film, BarChart2, Plus, Wand2, Clock, Users, LayoutDashboard, GripVertical, Eye, EyeOff, Activity} from 'lucide-react';
 import AISettings from '../components/AISettings';
+import HolidayCollectionsSettings from '../components/HolidayCollectionsSettings';
 import SchedulerPage from './SchedulerPage';
 import UsersPage from './UsersPage';
+import { normalizeHomeLayout } from '../utils/homeLayout';
 
 function MiniBarChart({ data, color = 'var(--accent)', height = 48, label }) {
   const max = Math.max(...data.map(d => d.value), 0.01);
@@ -644,6 +646,7 @@ export function AutoCollectionsEmbedded() {
 
   const SUBTABS = [
     { id: 'collections', label: 'Collections' },
+    { id: 'holidays',    label: 'Holidays' },
     { id: 'overlays',    label: 'Overlays' },
     { id: 'ratings',     label: 'Ratings' },
     { id: 'schedule',    label: 'Schedule' },
@@ -832,6 +835,14 @@ export function AutoCollectionsEmbedded() {
           </button>
         ))}
       </div>
+
+      {subTab === 'holidays' && (
+        <HolidayCollectionsSettings onChange={() => {
+          fetch(`${API}/autocollections/config`).then(r => r.json()).then(setCfg).catch(() => {});
+          fetch(`${API}/collections`, { cache: 'no-store' }).then(r => r.json())
+            .then(d => setCollections(Array.isArray(d) ? d : (d.collections || []))).catch(() => {});
+        }} />
+      )}
 
       {/* COLLECTIONS TAB */}
       {subTab === 'collections' && (
@@ -1455,52 +1466,36 @@ function NavGroup({ group, activeTab, setActiveTab }) {
   );
 }
 
-const DEFAULT_HOME_SECTIONS = [
-  { id: 'continueWatching',       label: '⏯ Continue Watching' },
-  { id: 'recentMovies',           label: '🎬 Recent Movies' },
-  { id: 'tvSeries',               label: '📺 TV Series' },
-  { id: 'collections',            label: '📚 Collections' },
-  { id: 'music',                  label: '🎵 Music' },
-  { id: 'musicVideos',            label: '🎞 Music Videos' },
-  { id: 'recentlyReleasedMovies', label: '🆕 Recently Released Movies' },
-  { id: 'newEpisodes',            label: '📡 Recently Added Episodes' },
-  { id: 'recommendedMovies',      label: '⭐ Recommended Movies' },
-  { id: 'recommendedShows',       label: '📺 Recommended Shows' },
-];
-
 function HomeLayoutSettings() {
   const [sections, setSections] = React.useState(null);
-  const [saved, setSaved] = React.useState(false);
+  const [saveStatus, setSaveStatus] = React.useState('');
   const [dragIdx, setDragIdx] = React.useState(null);
   const [dragOver, setDragOver] = React.useState(null);
 
   React.useEffect(() => {
-    fetch(window.location.origin + '/api/config').then(r => r.json()).then(d => {
-      if (d.homeLayout?.length) {
-        // Merge saved layout with defaults (in case new sections were added)
-        const savedIds = new Set(d.homeLayout.map(s => s.id));
-        const merged = [
-          ...d.homeLayout,
-          ...DEFAULT_HOME_SECTIONS.filter(s => !savedIds.has(s.id))
-        ];
-        setSections(merged);
-      } else {
-        setSections(DEFAULT_HOME_SECTIONS.map(s => ({ ...s, visible: true })));
-      }
-    }).catch(() => setSections(DEFAULT_HOME_SECTIONS.map(s => ({ ...s, visible: true }))));
+    fetch(window.location.origin + '/api/config')
+      .then(response => response.json())
+      .then(data => setSections(normalizeHomeLayout(data.homeLayout)))
+      .catch(() => setSections(normalizeHomeLayout()));
   }, []);
 
   const save = async () => {
-    await fetch(window.location.origin + '/api/config', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ homeLayout: sections })
-    });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    setSaveStatus('saving');
+    try {
+      const response = await fetch(window.location.origin + '/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ homeLayout: sections }),
+      });
+      if (!response.ok) throw new Error('Could not save the Home layout');
+      setSaveStatus('saved');
+    } catch {
+      setSaveStatus('error');
+    }
   };
 
   const toggleVisible = (id) => {
+    setSaveStatus('');
     setSections(prev => prev.map(s => s.id === id ? { ...s, visible: s.visible === false ? true : false } : s));
   };
 
@@ -1511,6 +1506,7 @@ function HomeLayoutSettings() {
     const next = [...sections];
     const [moved] = next.splice(dragIdx, 1);
     next.splice(i, 0, moved);
+    setSaveStatus('');
     setSections(next);
     setDragIdx(null);
     setDragOver(null);
@@ -1549,9 +1545,10 @@ function HomeLayoutSettings() {
           </div>
         ))}
       </div>
-      <button className="btn btn-primary" style={{ marginTop: 16 }} onClick={save}>
-        {saved ? '✅ Saved!' : '💾 Save Layout'}
+      <button className="btn btn-primary" style={{ marginTop: 16 }} onClick={save} disabled={saveStatus === 'saving'}>
+        {saveStatus === 'saved' ? '✅ Saved!' : '💾 Save Layout'}
       </button>
+      {saveStatus === 'error' && <p role="alert">Could not save the Home layout. Try again.</p>}
     </div>
   );
 }
@@ -3855,10 +3852,6 @@ const TAB_GROUPS = [
         {activeTab === 'users'     && <UsersPage embedded />}
         {activeTab === 'services'  && <ServicesPanel />}
         {activeTab === 'systemstatus' && <SystemStatusPage />}
-
-        {activeTab === 'homelayout' && (
-          <HomeLayoutSettings />
-        )}
 
         </div>
       </div>

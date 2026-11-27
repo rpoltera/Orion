@@ -12,6 +12,9 @@
  *   routes/stream.js      — /api/stream, /api/hls/*, /api/progress/*
  *   routes/trailers.js    — /api/trailers/*, /api/ytdlp/*, /api/tv-trailers/*
  */
+require('./loop-monitor');   // times sync child_process calls + event-loop delay
+require('./restart-survival');   // [RESTART-SURVIVE] scan for channel ffmpegs left by the previous process (before any channel starts)
+require('./loop-watchdog');      // [LOOP-WATCHDOG] SIGKILL self if the event loop is unresponsive for 60 s (systemd restarts, channels survive)
 const express    = require('express');
 const http       = require('http');
 const { Server } = require('socket.io');
@@ -30,6 +33,7 @@ const { PlaybackCoordinator } = require('./services/playback-coordinator');
 const { buildAutoCollections } = require('./services/autocollections');
 const { db, loadDB, saveDB, rebuildIndex, findById, _idx } = require('./db');
 const { scanDirectory, deduplicateMedia, getQualityScore, isTrailerOrExtra } = require('./services/scanner');
+const { isDiscImage, probeDiscImage } = require('./services/disc-image');
 const { fetchMovieMeta, fetchTVMeta, fetchMusicVideoMeta, decodeHtmlEntities, axiosPool } = require('./services/metadata');
 
 const app    = express();
@@ -37,6 +41,16 @@ const server = http.createServer(app);
 const io     = new Server(server, { cors: { origin: '*' } });
 
 app.use(cors());
+// gzip JSON/HTML/JS/CSS responses. /api/sf/channels alone is ~4.8 MB per load.
+// HLS (/sf/*), ranged/video responses and streaming text are left alone.
+app.use(require('compression')({
+  threshold: 1024,
+  filter: (req, res) => {
+    if (req.path.startsWith('/sf/') || req.headers.range) return false;
+    const ct = String(res.getHeader('Content-Type') || '');
+    return /^(application\/json|text\/html|text\/css|application\/javascript|text\/javascript|image\/svg\+xml)/i.test(ct);
+  },
+}));
 app.use(express.json({ limit: '50mb' }));
 app.use((req, res, next) => { res.setHeader('Vary', 'Accept-Encoding'); next(); });
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
@@ -135,6 +149,7 @@ function isBrowseAllowed(p) {
 
 function getAllowedImageRoots() {
   const roots = new Set();
+  roots.add(path.resolve('/var/lib/orion/music-art'));
   try {
     const lp = (db && db.libraryPaths) || {};
     for (const arr of Object.values(lp)) {
@@ -238,7 +253,7 @@ async function ensureYtDlp() {
     const url = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${osMap[process.platform]||'yt-dlp'}`;
     const res = await axiosPool.get(url, { responseType: 'arraybuffer', timeout: 60000 });
     fs.writeFileSync(YTDLP_PATH, res.data);
-    if (process.platform !== 'win32') require('child_process').execSync(`chmod +x "${YTDLP_PATH}"`);
+    if (process.platform !== 'win32') fs.chmodSync(YTDLP_PATH, 0o755);
     ytdlpReady = YTDLP_PATH;
     return YTDLP_PATH;
   } catch(e) { console.error('[yt-dlp] Download failed:', e.message); return null; }
@@ -367,9 +382,11 @@ function _trackDevice(req) {
   _devicesDirty = true;
 }
 
-// Log ALL incoming requests regardless of route
+// Log control-plane requests; skip high-frequency media delivery (HLS segments,
+// preseg files) which can generate 1000+ log lines per minute under load.
+const _quietReq = /\/(sf\/(hls|preseg-file|stream|iptv|preseg-channel)|api\/hls\/[^/]+\/[^/]+\.ts|api\/stream\/live\/(proxy|$))/;
 app.use((req, res, next) => {
-  console.log(`[REQ] ${req.method} ${req.url}`);
+  if (!_quietReq.test(req.url)) console.log(`[REQ] ${req.method} ${req.url}`);
   _trackDevice(req);
   next();
 });
@@ -421,6 +438,7 @@ async function start() {
 
   // Mount routes AFTER db is loaded
   const api = express.Router();
+  require('./services/holiday-collections').installHolidayCollections(api, { db, saveDB, getConfig, updateConfig, io });
   api.get('/health', (_, res) => res.json({ ok: true, movies: db.movies.length, tv: db.tvShows.length }));
   try { api.use('/', require('./routes/settings')(deps())); } catch(e) { console.error('[Routes] settings failed:', e.message); }
   try { api.use('/', require('./routes/users')(deps())); } catch(e) { console.error('[Routes] users failed:', e.message); }
@@ -864,7 +882,7 @@ async function start() {
             type: parts[2],
             options: parts[3] || '',
             user,
-            mounted: (() => { try { require('child_process').execSync(`mountpoint -q ${parts[1]}`); return true; } catch { return false; } })()
+            mounted: (() => { try { require('child_process').execFileSync('mountpoint', ['-q', parts[1]], { stdio: 'ignore' }); return true; } catch { return false; } })()
           });
         }
       }
@@ -872,9 +890,18 @@ async function start() {
     } catch(e) { res.status(500).json({ error: e.message }); }
   });
 
+  // Claude sec-fix: run mount/umount without a shell, and only on absolute paths
+  const _nasRun = (cmd, mp) => {
+    mp = String(mp || '');
+    if (!mp.startsWith('/') || mp.includes('..') || /[\s'"`$;&|<>\\]/.test(mp)) throw new Error('invalid mountPoint');
+    require('child_process').execFileSync(cmd, [mp]);
+  };
   api.post('/nas/shares', (req, res) => {
     const { source, mountPoint, user, password } = req.body;
     if (!source || !mountPoint) return res.status(400).json({ error: 'source and mountPoint required' });
+    if (!String(mountPoint).startsWith('/') || String(mountPoint).includes('..') || /[\s'"`$;&|<>\\]/.test(String(mountPoint) + String(source)))
+      return res.status(400).json({ error: 'invalid source or mountPoint' });
+    if (/[\r\n,]/.test(String(user || '')) || /[\r\n]/.test(String(password || ''))) return res.status(400).json({ error: 'invalid credentials' });
     try {
       // Create mount point
       fs.mkdirSync(mountPoint, { recursive: true });
@@ -889,7 +916,7 @@ password=${password||''}
 `;
       fs.writeFileSync('/etc/fstab', fstab + line);
       // Mount
-      require('child_process').execSync(`mount ${mountPoint}`);
+      _nasRun('mount', mountPoint);
       res.json({ ok: true });
     } catch(e) { res.status(500).json({ error: e.message }); }
   });
@@ -899,7 +926,7 @@ password=${password||''}
     if (!mountPoint) return res.status(400).json({ error: 'mountPoint required' });
     try {
       // Unmount
-      try { require('child_process').execSync(`umount ${mountPoint}`); } catch {}
+      try { _nasRun('umount', mountPoint); } catch {}
       // Remove from fstab
       const fstab = fs.readFileSync('/etc/fstab', 'utf8');
       const lines = fstab.split('\n').filter(l => !l.includes(mountPoint));
@@ -911,7 +938,7 @@ password=${password||''}
   api.post('/nas/mount', (req, res) => {
     const { mountPoint } = req.body;
     try {
-      require('child_process').execSync(`mount ${mountPoint}`);
+      _nasRun('mount', mountPoint);
       res.json({ ok: true });
     } catch(e) { res.status(500).json({ error: e.message }); }
   });
@@ -919,7 +946,7 @@ password=${password||''}
   api.post('/nas/umount', (req, res) => {
     const { mountPoint } = req.body;
     try {
-      require('child_process').execSync(`umount ${mountPoint}`);
+      _nasRun('umount', mountPoint);
       res.json({ ok: true });
     } catch(e) { res.status(500).json({ error: e.message }); }
   });
@@ -1022,14 +1049,15 @@ password=${password||''}
     const { path: filePath } = req.query;
     if (!filePath) return res.json({ audio: [], subtitles: [], chapters: [], duration: 0 });
     try {
-      ffmpeg.ffprobe(filePath, (err, meta) => {
+      const discImage = isDiscImage(filePath);
+      const sendTracks = (err, meta) => {
         if (err) return res.json({ audio: [], subtitles: [], chapters: [], duration: 0 });
-        const duration = meta.format?.duration || 0;
+        const duration = Number(meta.format?.duration) || 0;
         const audio = (meta.streams || []).filter(s => s.codec_type === 'audio').map((s, i) => ({
           index: i, codec: s.codec_name, language: s.tags?.language || 'und',
           title: s.tags?.title || null, channels: s.channels, default: s.disposition?.default === 1,
         }));
-        const subtitles = (meta.streams || []).filter(s => s.codec_type === 'subtitle').map((s, i) => ({
+        const subtitles = (discImage ? [] : meta.streams || []).filter(s => s.codec_type === 'subtitle').map((s, i) => ({
           index: i, codec: s.codec_name, language: s.tags?.language || 'und',
           title: s.tags?.title || null, forced: s.disposition?.forced === 1,
         }));
@@ -1040,7 +1068,12 @@ password=${password||''}
         }));
         res.setHeader('X-Content-Duration', String(duration));
         res.json({ duration, audio, subtitles, chapters });
-      });
+      };
+      if (discImage) {
+        const disc = await probeDiscImage(filePath);
+        return sendTracks(null, disc.metadata);
+      }
+      ffmpeg.ffprobe(filePath, sendTracks);
     } catch(e) { res.json({ audio: [], subtitles: [], chapters: [], duration: 0 }); }
   });
 
@@ -1078,19 +1111,10 @@ password=${password||''}
     res.json({ items, total: items.length });
   });
 
-  // Recommendations
-  const _recCache = { movies: null, tv: null, ts: 0 };
+  // Recommendations (shared with the TV Home so every screen shows the same titles)
+  const { recommendations } = require('./services/recommendations');
   api.get('/recommendations/:type', (req, res) => {
-    const { type } = req.params;
-    const now = Date.now();
-    if (_recCache[type] && now - _recCache.ts < 300000) return res.json({ items: _recCache[type] });
-    const items = type === 'movies'
-      ? db.movies.filter(m => m.rating >= 7).sort(() => Math.random() - 0.5).slice(0, 20)
-      : db.tvShows.filter((ep, i, arr) => arr.findIndex(e => (e.seriesTitle||e.showName) === (ep.seriesTitle||ep.showName)) === i)
-          .filter(ep => ep.rating >= 7).sort(() => Math.random() - 0.5).slice(0, 20);
-    _recCache[type] = items;
-    _recCache.ts = now;
-    res.json({ items });
+    res.json({ items: recommendations(db, req.params.type) });
   });
 
   // IPTV channels — persisted to a dedicated JSON file (not SQLite, avoids table whitelist issues)
@@ -1495,9 +1519,6 @@ password=${password||''}
   api.post('/metadata/providers/refresh', (_, res) => res.status(501).json({ ok: false, error: 'Not implemented' }));
   api.post('/metadata/providers/stop', (_, res) => res.status(501).json({ ok: false, error: 'Not implemented' }));
 
-  // Streaming services
-  api.get('/streaming-services', (_, res) => res.json({ services: db.streamingServices || [] }));
-
   // Prerolls
   api.get('/prerolls/next', (_, res) => {
     const prerolls = (db.prerolls || []).filter(p => p.enabled !== false);
@@ -1522,7 +1543,7 @@ password=${password||''}
   const buildPath = path.join(__dirname, '..', 'build');
   if (fs.existsSync(buildPath)) {
     app.use(express.static(buildPath));
-    app.get('*', (req, res) => { if (!req.path.startsWith('/api')) res.sendFile(path.join(buildPath, 'index.html')); });
+    app.get('*', (req, res) => { if (!req.path.startsWith('/api')) res.sendFile(path.join(buildPath, 'index.html')); else res.status(404).json({ error: 'Not found' }); });
   }
 
   // Hardware detection (background) — delay to let NVIDIA drivers initialize
@@ -1533,6 +1554,11 @@ password=${password||''}
   // Queue missing metadata
   setTimeout(async () => {
     // Fast backfill — read each directory once, cache contents, look up in memory
+    // Cooperative yielding: this task walks ~39k items doing synchronous disk reads.
+    // Without yields it froze the whole server (every channel's HLS handling and
+    // the freeze guard) for ~66 s after each boot.
+    let _coopT = Date.now();
+    const _coop = async () => { if (Date.now() - _coopT > 15) { await new Promise(r => setImmediate(r)); _coopT = Date.now(); } };
     const dirCache = new Map();
     const readDir = (d) => {
       if (dirCache.has(d)) return dirCache.get(d);
@@ -1552,6 +1578,7 @@ password=${password||''}
     let localUpdated = 0;
     for (const type of ['movies','tvShows','music','musicVideos']) {
       for (const item of (db[type]||[])) {
+        await _coop();
         if ((item.thumbnail && item.backdrop) || !item.filePath) continue;
         try {
           const episodeDir = path.dirname(item.filePath);
@@ -1583,6 +1610,7 @@ password=${password||''}
     let nfoUpdated = 0;
     for (const type of ['movies','tvShows','music','musicVideos']) {
       for (const item of (db[type]||[])) {
+        await _coop();
         if (item.metadataFetched || !item.filePath) continue;
         const base = path.basename(item.filePath, path.extname(item.filePath));
         const dir  = path.dirname(item.filePath);
@@ -1630,7 +1658,7 @@ password=${password||''}
         queueMetadata(items, type);
       }
     }
-  }, 5000);
+  }, 90000);
 
   // TV show name merge by tmdbId
   setTimeout(() => {
@@ -1664,8 +1692,19 @@ password=${password||''}
     console.log(`[Orion] Movies: ${db.movies.length} | TV: ${db.tvShows.length} | Users: ${db.users.length}`);
   });
 
-  process.on('SIGINT',  () => { saveDB(true); server.close(() => process.exit(0)); });
-  process.on('SIGTERM', () => { saveDB(true); server.close(() => process.exit(0)); });
+  // [RESTART-SURVIVE] orion.service uses KillMode=process: only this process is signalled, so channel
+  // ffmpegs keep running and the next process adopts them. Other children (preseg builds, probes)
+  // are ended here. Exit is forced after 3 s so idle keep-alive connections cannot hold up a restart.
+  const _shutdown = () => {
+    try { require('./loop-watchdog').stop(); } catch (_) {}
+    try { require('./restart-survival').killNonChannelChildren(); } catch (_) {}
+    saveDB(true);
+    try { server.closeIdleConnections && server.closeIdleConnections(); } catch (_) {}
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.on('SIGINT',  _shutdown);
+  process.on('SIGTERM', _shutdown);
 }
 
 process.on('uncaughtException',  err    => console.error('[FATAL]', err.message, err.stack));

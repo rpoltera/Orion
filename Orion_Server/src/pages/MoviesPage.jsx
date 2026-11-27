@@ -1,7 +1,11 @@
+import { seasonalCollectionArtwork } from '../utils/seasonalCollectionArtwork';
 import React, { useState, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import { useApp } from '../contexts/AppContext';
+import CollectionFolders from '../components/CollectionFolders';
+import { loadCollectionItems } from '../utils/collectionFolders';
 import MediaCard from '../components/MediaCard';
+import { IdleTrailerRotation } from '../components/TrailerPreviews';
 import ScrollableGrid from '../components/ScrollableGrid';
 import GenreCategoryGrid from '../components/GenreCategoryGrid';
 import { FolderOpen, Grid, List } from 'lucide-react';
@@ -22,12 +26,7 @@ function FlatGrid({ items, renderItem, getKey }) {
 
   return (
     <div style={{ paddingRight: 36 }}>
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-        gap: '32px 20px',
-        padding: '8px 4px',
-      }}>
+      <div className="landscape-card-grid" style={{ padding: '8px 4px' }}>
         {items.map((item, i) => {
           const k = (getKey(item) || '').toUpperCase().replace(/^(THE |A |AN )/, '');
           const letter = k[0] && /[A-Z]/.test(k[0]) ? k[0] : '#';
@@ -224,6 +223,7 @@ export default function MoviesPage({ onSelect }) {
   const [viewMode, setViewMode] = useState('grid');
   const [selectedGenre, setSelectedGenre] = useState(null);
   const [selectedRating, setSelectedRating] = useState(null);
+  const [collectionFolder, setCollectionFolder] = useState(null);
   const [selectedCollection, setSelectedCollection] = useState(null);
   const [selectedCollectionItems, setSelectedCollectionItems] = useState([]);
   const [collectionLoading, setCollectionLoading] = useState(false);
@@ -261,8 +261,7 @@ export default function MoviesPage({ onSelect }) {
     setCollectionLoading(true);
     setSelectedCollectionItems([]);
     try {
-      const data = await fetch(`${API}/collections/${collection.id}`).then(r => r.json());
-      setSelectedCollectionItems(data.items || []);
+      setSelectedCollectionItems(await loadCollectionItems(API, collection));
     } catch {
       setSelectedCollectionItems([]);
     } finally {
@@ -341,6 +340,13 @@ export default function MoviesPage({ onSelect }) {
       default:               return list;
     }
   }, [library.movies, selectedGenre, selectedRating, sortFilter]);
+
+  const genreMovies = useMemo(() => {
+    if (!selectedGenre) return [];
+    const ids = new Set(selectedGenre.mediaIds || []);
+    return (library.movies || []).filter(movie => ids.has(movie.id))
+      .sort((a, b) => (b.rating || 0) - (a.rating || 0));
+  }, [library.movies, selectedGenre]);
 
   const [visibleCount, setVisibleCount] = React.useState(200);
 
@@ -423,6 +429,7 @@ export default function MoviesPage({ onSelect }) {
       {/* ── LIBRARY TAB ── */}
       {tab === 'library' && (
         <>
+          <IdleTrailerRotation items={filteredMovies} mediaType="movies" />
           {scanStatus && (
             <div style={{ display:'flex', alignItems:'center', gap:12, padding:'10px 16px',
               background:'rgba(99,102,241,0.15)', border:'1px solid rgba(99,102,241,0.3)',
@@ -470,7 +477,7 @@ export default function MoviesPage({ onSelect }) {
           ) : (
             <>
               <FlatGrid items={visibleMovies} getKey={m => m.title}
-                renderItem={movie => <MediaCard item={movie} onClick={() => onSelect?.(movie, filteredMovies)} />} />
+                renderItem={movie => <MediaCard landscape item={movie} onClick={() => onSelect?.(movie, filteredMovies)} />} />
               {visibleCount < filteredMovies.length && (
                 <div style={{ textAlign:'center', padding:'24px 0', color:'var(--text-muted)', fontSize:13 }}>
                   Showing {visibleMovies.length} of {filteredMovies.length} movies — scroll down to load more
@@ -496,29 +503,20 @@ export default function MoviesPage({ onSelect }) {
               {collectionLoading ? (
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:200 }}><div style={{ width:32, height:32, border:'3px solid var(--bg-tertiary)', borderTop:'3px solid var(--accent)', borderRadius:'50%', animation:'spin 0.8s linear infinite' }} /></div>
               ) : (
-                <div className="media-grid">
+                <div className="media-grid landscape-card-grid">
                   {selectedCollectionItems.map(movie => (
-                    <MediaCard key={movie.id} item={movie} onClick={() => onSelect?.(movie, selectedCollectionItems)} />
+                    <MediaCard landscape key={movie.id} item={movie} onClick={() => onSelect?.(movie, selectedCollectionItems)} />
                   ))}
                 </div>
               )}
             </>
           ) : (
             <>
-              {collections.length === 0 ? (
-                <div className="empty-state">
-                  <div className="empty-state-icon">📁</div>
-                  <h3>No collections yet</h3>
-                  <p>Collections are franchise groups like MCU, Batman, Star Wars, etc.<br/><br/>
-                  To build them:<br/>
-                  1. Add a <strong>TMDB API key</strong> in Settings → Library<br/>
-                  2. Run <strong>Settings → Library → Fetch Metadata</strong> on your library<br/>
-                  3. Go to <strong>Auto Collections → Build Franchise Collections</strong></p>
-                </div>
-              ) : (
+              <CollectionFolders collections={collections} folder={collectionFolder}
+                onFolderChange={setCollectionFolder} renderCollections={folderCollections => (
                 <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:16 }}>
-                  {collections.slice().sort((a,b) => (b.mediaIds?.length||0)-(a.mediaIds?.length||0)).map(col => {
-                    const img = resolveImg(col.thumbnail || col.poster);
+                  {folderCollections.slice().sort((a,b) => (b.mediaIds?.length||0)-(a.mediaIds?.length||0)).map(col => {
+                    const img = seasonalCollectionArtwork(col.id) || resolveImg(col.thumbnail || col.poster);
                     return (
                       <div key={col.id} onClick={() => openCollection(col)} style={{
                         borderRadius:'var(--radius-lg)', overflow:'hidden', cursor:'pointer',
@@ -539,7 +537,7 @@ export default function MoviesPage({ onSelect }) {
                     );
                   })}
                 </div>
-              )}
+                )} />
             </>
           )}
         </>
@@ -562,8 +560,8 @@ export default function MoviesPage({ onSelect }) {
                   <div style={{ width:32, height:32, border:'3px solid var(--bg-tertiary)', borderTop:'3px solid var(--accent)', borderRadius:'50%', animation:'spin 0.8s linear infinite' }} />
                 </div>
               ) : (
-                <div className="media-grid">
-                  {networkMovies.map(movie => <MediaCard key={movie.id} item={movie} onClick={() => onSelect?.(movie, filteredMovies)} />)}
+                <div className="media-grid landscape-card-grid">
+                  {networkMovies.map(movie => <MediaCard landscape key={movie.id} item={movie} onClick={() => onSelect?.(movie, filteredMovies)} />)}
                 </div>
               )}
             </>
@@ -623,12 +621,11 @@ export default function MoviesPage({ onSelect }) {
                   <div style={{ fontSize:13, color:'var(--text-muted)' }}>{selectedGenre.mediaIds?.length||0} movies</div>
                 </div>
               </div>
-              <div className="media-grid">
-                {(library.movies||[])
-                  .filter(m => new Set(selectedGenre.mediaIds).has(m.id))
-                  .sort((a,b) => (b.rating||0)-(a.rating||0))
-                  .map(movie => <MediaCard key={movie.id} item={movie} onClick={() => onSelect?.(movie, filteredMovies)} />)
-                }
+              <IdleTrailerRotation items={genreMovies} mediaType="movies"
+                viewKey={'genre:' + (selectedGenre.id || selectedGenre.name)} />
+              <div className="media-grid landscape-card-grid">
+                {genreMovies.map(movie => <MediaCard landscape key={movie.id} item={movie}
+                  onClick={() => onSelect?.(movie, filteredMovies)} />)}
               </div>
             </>
           ) : (

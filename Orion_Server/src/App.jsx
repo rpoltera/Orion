@@ -14,8 +14,7 @@ import DiscoverPage from './pages/DiscoverPage';
 import { MusicPage, MusicVideosPage } from './pages/MediaPages';
 import CustomLibraryPage from './pages/CustomLibraryPage';
 import IPTVPage from './pages/IPTVPage';
-import StreamingPage from './pages/StreamingPage';
-import StreamingServicesPage from './pages/StreamingServicesPage';
+
 import SettingsPage from './pages/SettingsPage';
 import AutoCollectionsPage from './pages/AutoCollectionsPage';
 import SchedulerPage from './pages/SchedulerPage';
@@ -25,6 +24,7 @@ import StreamForgePage from './pages/StreamForgePage';
 import MediaSettingsPage from './pages/MediaSettingsPage';
 import EncoderPage from './pages/EncoderPage';
 import LoginScreen from './components/LoginScreen';
+import { TrailerPreviewProvider, useCardTrailerPlaying } from './components/TrailerPreviews';
 import './index.css';
 
 function ClearlogoTitle({ title, section }) {
@@ -67,6 +67,7 @@ function ClearlogoTitle({ title, section }) {
 
 function GlobalBackground() {
   const { activeSection, library, playerOpen } = useApp();
+  const cardTrailerPlaying = useCardTrailerPlaying();
   const [videoUrl, setVideoUrl] = React.useState(null);
   const [faded, setFaded] = React.useState(false);
   const [title, setTitle] = React.useState(null);
@@ -92,32 +93,21 @@ function GlobalBackground() {
           } catch {}
         }
       })();
-    } else if (activeSection === 'tvshows') {
-      fetch(`http://${window.location.hostname}:3001/api/tv-trailers-random`)
-        .then(r => r.json())
-        .then(d => {
-          if (d.trailer) {
-            setVideoUrl(`http://${window.location.hostname}:3001${d.trailer.url}`);
-            setTitle(d.trailer.showName);
-          }
-        })
-        .catch(() => {});
     }
-  }, [activeSection, library.movies?.length, library.tvShows?.length]);
+  }, [activeSection, library.movies?.length]);
 
   // Pause background video when player is open — prevents audio bleed
   React.useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    if (playerOpen) {
+    if (playerOpen || cardTrailerPlaying) {
       v.pause();
     } else {
       v.play().catch(() => {});
     }
-  }, [playerOpen]);
+  }, [playerOpen, cardTrailerPlaying, videoUrl]);
 
-  const active = activeSection === 'home' || activeSection === 'tvshows';
-  if (!active) return null;
+  if (activeSection !== 'home') return null;
 
   return (
     <div style={{ position:'fixed', inset:0, zIndex:0, pointerEvents:'none' }}>
@@ -146,18 +136,7 @@ function GlobalBackground() {
           <ClearlogoTitle title={title} section={activeSection} />
         </div>
       )}
-      {/* Bottom overlay */}
-      {activeSection === 'tvshows' && (
-        <>
-          <div style={{ position:'absolute', top:'35%', left:0, right:0, bottom:0, background:'rgba(10,10,18,0.75)' }} />
-          <div style={{ position:'absolute', top:'20%', left:0, right:0, height:'20%', background:'linear-gradient(to bottom,transparent,rgba(10,10,18,0.75))' }} />
-        </>
-      )}
-      {activeSection === 'home' && (
-        <>
-          <div style={{ position:'absolute', top:'65%', left:0, right:0, bottom:0, background:'linear-gradient(to bottom, rgba(10,10,18,0.2) 0%, rgba(10,10,18,0.95) 40%)' }} />
-        </>
-      )}
+      <div style={{ position:'absolute', top:'65%', left:0, right:0, bottom:0, background:'linear-gradient(to bottom, rgba(10,10,18,0.2) 0%, rgba(10,10,18,0.95) 40%)' }} />
     </div>
   );
 }
@@ -242,24 +221,6 @@ function AppContent() {
       case 'encoder-convert': return <EncoderPage initialTab="convert" />;
       case 'encoder-preseg':  return <EncoderPage initialTab="preseg" />;
       case 'streamforge':  return <StreamForgePage />;
-      case 'streaming':   return <StreamingServicesPage />;
-      case 'pluto':       return <StreamingPage service="pluto" />;
-      case 'roku':        return <StreamingPage service="roku" />;
-      case 'tubi':        return <StreamingPage service="tubi" />;
-      case 'crackle':     return <StreamingPage service="crackle" />;
-      case 'plex':        return <StreamingPage service="plex" />;
-      case 'freevee':     return <StreamingPage service="freevee" />;
-      case 'peacock':     return <StreamingPage service="peacock" />;
-      case 'popcornflix': return <StreamingPage service="popcornflix" />;
-      case 'stirr':       return <StreamingPage service="stirr" />;
-      case 'youtube':     return <StreamingPage service="youtube" />;
-      case 'paramount':   return <StreamingPage service="paramount" />;
-      case 'netflix':     return <StreamingPage service="netflix" />;
-      case 'hulu':        return <StreamingPage service="hulu" />;
-      case 'disney':      return <StreamingPage service="disney" />;
-      case 'max':         return <StreamingPage service="max" />;
-      case 'prime':       return <StreamingPage service="prime" />;
-      case 'appletv':     return <StreamingPage service="appletv" />;
       case 'settings':     return <SettingsPage />;
       case 'users':        return <UsersPage />;
       case 'autocollections':       return <AutoCollectionsPage />;
@@ -276,7 +237,7 @@ function AppContent() {
 
   return (
     <div className="app-layout">
-      <GlobalBackground />
+      {activeSection !== 'home' && <GlobalBackground />}
       <Sidebar />
       <div className="main-content">
         <TitleBar />
@@ -344,7 +305,9 @@ export default function App() {
     <ErrorBoundary>
       <AppProvider>
         <ServerGate>
-          <AppContent />
+          <TrailerPreviewProvider>
+            <AppContent />
+          </TrailerPreviewProvider>
         </ServerGate>
       </AppProvider>
     </ErrorBoundary>

@@ -3,7 +3,7 @@ import { useApp } from '../contexts/AppContext';
 import { groupEpisodesToShows } from '../utils/helpers';
 import {
   Home, Film, Tv, Music, Video, Radio, Tv2, Settings,
-  Search, Zap, HardDrive, Plus, Wand2, Grid, Users, Clock } from 'lucide-react';
+  Search, Zap, HardDrive, Plus, Wand2, Users, Clock } from 'lucide-react';
 
 export default function Sidebar() {
   const { activeSection, setActiveSection, library, iptvChannels, search, searchQuery, hardwareInfo, currentUser, setCurrentUser, scanStatus } = useApp();
@@ -13,13 +13,6 @@ export default function Sidebar() {
   const hasMusic       = (library.music?.length       || 0) > 0;
   const hasMusicVideos = (library.musicVideos?.length || 0) > 0;
   const hasAnyLibrary  = hasMovies || hasTVShows || hasMusic || hasMusicVideos;
-
-  const enabledServices = useMemo(() => {
-    try {
-      const saved = localStorage.getItem('orion_enabled_services');
-      return saved ? JSON.parse(saved) : ['pluto', 'roku', 'tubi'];
-    } catch { return ['pluto', 'roku', 'tubi']; }
-  }, []);
 
   // Show series count not episode count
   const tvSeriesCount = useMemo(() =>
@@ -91,28 +84,6 @@ export default function Sidebar() {
           <Tv2 size={16} style={{ display: 'none', flexShrink: 0 }} />
           <span>StreamForge</span>
         </div>
-        {navItem('streaming', Grid, 'Streaming Services', null)}
-        {[
-          { id:'pluto',     label:'Pluto TV',          icon:'📺', free:true  },
-          { id:'roku',      label:'The Roku Channel',  icon:'🎬', free:true  },
-          { id:'tubi',      label:'Tubi',              icon:'🎥', free:true  },
-          { id:'crackle',   label:'Crackle',           icon:'🎞', free:true  },
-          { id:'plex',      label:'Plex',              icon:'🟡', free:true  },
-          { id:'peacock',   label:'Peacock',           icon:'🦚', free:false },
-          { id:'paramount', label:'Paramount+',        icon:'⭐', free:false },
-          { id:'netflix',   label:'Netflix',           icon:'🔴', free:false },
-          { id:'hulu',      label:'Hulu',              icon:'💚', free:false },
-          { id:'disney',    label:'Disney+',           icon:'🏰', free:false },
-          { id:'max',       label:'Max',               icon:'🔵', free:false },
-          { id:'prime',     label:'Prime Video',       icon:'📦', free:false },
-          { id:'youtube',   label:'YouTube',           icon:'▶️', free:true  },
-        ].filter(s => enabledServices.includes(s.id)).map(s => (
-          <div key={s.id} className={`sidebar-item ${activeSection === s.id ? 'active' : ''}`} onClick={() => setActiveSection(s.id)}>
-            <span style={{ fontSize:14 }}>{s.icon}</span>
-            <span>{s.label}</span>
-            {s.free && <span className="badge" style={{ background:'var(--tag-bg)', color:'var(--tag-color)', fontSize:'9px' }}>FREE</span>}
-          </div>
-        ))}
         {/* ── SYSTEM ─────────────────────────────────────────────────────── */}
         <div className="sidebar-section" style={{ marginTop: 8 }}>SYSTEM</div>
         {currentUser?.role === 'admin' && navItem('users', Users, 'Users', null)}
