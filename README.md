@@ -4,7 +4,7 @@
 
 ![Orion Logo](Orion_Server/assets/icon.png)
 
-**Status:** Alpha &nbsp;·&nbsp; **License:** Custom Attribution
+**Status:** Alpha &nbsp;·&nbsp; **License:** MIT
 
 ---
 
@@ -201,12 +201,11 @@ orion-update-server    # pull, install and restart, without rebuilding the web U
 
 ## 📄 License
 
-Open source under a **Custom Attribution License**.
+Orion is open source under the [MIT License](LICENSE).
 
-✔ You may use and modify the software  
-✔ You may distribute your own versions  
-❗ You **may not** claim this project as your original work  
-❗ You **must** acknowledge **Raymond Poltera** as the original creator in a visible way — in documentation, UI, or repository
+Copyright (c) 2025 Raymond Poltera
+
+Third-party components keep their own licenses.
 
 ---
 
