@@ -1,37 +1,60 @@
-# Orion for Roku TV 2.0.7
+# Orion for Roku — 2.7.134
 
-Native SceneGraph/BrightScript client for the complete Orion experience.
+The native SceneGraph/BrightScript Roku app for [Orion](../README.md).
 
-## Included
+## Features
 
-- Orion profile picker with PIN/password sign-in
-- Server-enforced access rules for users and groups: assigned movies, TV
-  episodes, music, music videos, collections, custom libraries, and ratings
-- Every Orion media library, including custom libraries
-- Movies, TV shows and episodes, music, music videos, collections and genre
-  categories with paged browsing
-- Orion IPTV and StreamForge live channels, both played through HLS
-- Server themes, including new custom themes created in Orion after the Roku
-  channel is installed
-- Persistent server, signed-in profile and selected TV theme
+- **Home** — sections, order and visibility follow the server's **Settings → Home Layout**
+- **Home trailers** — preview trailers play on Home unless the server's Home settings turn them off
+- **Menu** — Home, TV Shows, Movies, Music, Live TV, Music Videos, Search and Settings
+- **Movies and TV** — browse by collection, network and category, with TV episode lists
+- **Music and music videos** — music playback, and music videos that play one after another
+- **Live TV** — Orion's live channels with a program guide
+- **Search** — search your Orion library
+- **Profiles** — pick a profile and sign in with its PIN or password
+- **Volume leveling** — on by default; turn it off in the app's Settings. The app sends this choice to the server when starting library video
+
+## Requirements
+
+- An Orion server that provides the Home layout (`/api/roku/catalog?home=1`). With an older server, the app reports that the server needs updating.
+- A server address the Roku can reach, such as `http://<server-ip>:3001` on your home network
 
 ## Sideloading
 
-1. Enable **Developer mode** on the Roku, then reboot it.
-2. Open `http://ROKU-IP` from a computer on the same LAN and sign in.
-3. Upload the `Orion-Roku-2.0.7.zip` release package.
-4. Launch Orion and press `*` to enter the Orion address, for example `http://192.168.0.244:3001`.
-5. Select an Orion profile and enter that profile's PIN or password.
+1. Zip the **contents** of this folder, so that `manifest` is at the top level of the zip.
+2. Enable **Developer Mode** on the Roku.
+3. Open `http://<roku-ip>` from a computer on the same network, sign in, and upload the zip.
+4. Open Orion on the Roku.
 
-The Roku and Orion server must be on the same LAN. Roku consumes Orion's HLS output, so HEVC, MKV, incompatible audio and IPTV are converted by Orion into Roku-compatible H.264/AAC.
+## First-Time Setup
 
-## Profile access controls
+1. If the app asks for a server, or shows **Press \* to connect Orion**, enter your server address. The app tests it before saving.
+2. Select your profile.
+3. Confirm your email address when asked. The Roku may offer to share the email from your Roku account; you can edit it.
+4. Enter the profile's PIN or password.
 
-Use **Settings → Users → Assign Media** in Orion to give a profile or group
-access to individual media, collections, and custom libraries. The Roku asks
-the server for an already-filtered catalogue and the playback endpoints verify
-the signed-in profile again, so restricted titles cannot be started merely by
-typing a media URL on the Roku.
+The email is saved on the Roku after a successful sign-in. The profile's PIN or password is what signs you in.
 
-StreamForge manages live-channel availability separately; the Roku uses its
-existing protected HLS channel output for live TV playback.
+## Settings
+
+Choose **Settings** in the menu, or press **\*** while browsing:
+
+| Option | What it does |
+|---|---|
+| Edit server address | Tests and saves a new address. Changing servers signs you out |
+| Test connection | Checks the saved server |
+| Volume leveling | Turns volume leveling on or off |
+| Back | Returns to browsing |
+
+## Profile Access
+
+In Orion, use **Settings → Users** to control what a profile or group can access. The server filters what the Roku is shown according to the signed-in profile.
+
+## Privacy and Terms
+
+- [Privacy Policy](../PRIVACY.md)
+- [Terms of Use](../TERMS.md)
+
+## License
+
+[MIT](../LICENSE)
