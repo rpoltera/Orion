@@ -13,7 +13,7 @@
 - **Media library** — browse and play movies, TV shows, music and music videos, with collections and custom libraries
 - **24/7 channels** — your library becomes scheduled live channels, like your own cable TV station
 - **IPTV** — import M3U/M3U8 sources and rebroadcast them as HLS
-- **TV app** — a native Roku client in [`Orion_Roku`](Orion_Roku)
+- **TV apps** — a native Roku client in [`Orion_Roku`](Orion_Roku) and an LG webOS app in [`Orion_webOS`](Orion_webOS)
 
 ---
 
@@ -46,6 +46,9 @@ Created by **Raymond Poltera**
 - Profile sign-in, with access rules enforced by the server
 
 See [Roku setup](#-roku-setup) below.
+
+### 📺 LG webOS App
+- A web app for LG TVs, currently version 0.6.1, in [`Orion_webOS`](Orion_webOS)
 
 ### 📡 Channel Engine
 - **24/7 custom channels** — built from your library with rotating playlists and time-blocked schedules

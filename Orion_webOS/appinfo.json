@@ -1,0 +1,17 @@
+{
+  "id": "com.orion.webos",
+  "title": "Orion",
+  "version": "0.6.1",
+  "vendor": "Orion",
+  "type": "web",
+  "main": "index.html",
+  "icon": "assets/icon.png",
+  "largeIcon": "assets/large-icon.png",
+  "appDescription": "Watch your Orion media library and live channels.",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true,
+  "splashBackground": "assets/system-splash.png",
+  "bgColor": "#111315",
+  "requiredACG": []
+}
