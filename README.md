@@ -13,6 +13,7 @@
 - **Media library** — browse and play movies, TV shows, music and music videos, with collections and custom libraries
 - **24/7 channels** — your library becomes scheduled live channels, like your own cable TV station
 - **IPTV** — import M3U/M3U8 sources and rebroadcast them as HLS
+- **Doorbell pop-ups and Home Assistant** - see who is at the door on the TV, and tie Orion into your home ([details](#-doorbell-and-home-assistant))
 - **TV apps** — a native Roku client in [`Orion_Roku`](Orion_Roku) and an LG webOS app in [`Orion_webOS`](Orion_webOS)
 
 ---
@@ -109,6 +110,33 @@ Settings includes **System Status**, **Background Services**, **Scheduler**, **A
 
 ### 🎨 Themes
 Disney+ · Plex Classic · Netflix Dark · Midnight Purple · Emerald Night
+
+---
+
+## 🔔 Doorbell and Home Assistant
+
+New in December 2026. Everything here is optional.
+
+| Feature | Details |
+|---|---|
+| Doorbell pop-up | A person, package or ring shows a refreshing still picture in the bottom right of the TV while a show plays |
+| Pause or keep playing | Chosen separately for each TV |
+| Choose your TVs | Orion lists the Android, Roku and LG webOS TVs it knows; only ticked ones show anything |
+| Any doorbell | A Home Assistant camera and sensors, or a camera's picture address plus a web trigger |
+| Home Assistant integration | TVs appear as media players; the action `orion.show_camera` and a doorbell blueprint put cameras and messages on them |
+| Settings | Orion, Settings, **Integrations**, using your Orion administrator sign-in |
+| Android TV app page | In [`Orion_Server/server/iptv-app`](Orion_Server/server/iptv-app); packaging it as an APK is not included |
+| Phone notifications | Optional, through an ntfy server |
+
+**Guides**
+
+- [Install the integrations service](Orion_Integrations/README.md)
+- [Doorbell setup](Orion_Integrations/DOORBELL.md)
+- [Home Assistant setup](Orion_Integrations/HOME_ASSISTANT.md)
+
+Only the Orion Android app can show the pop-up today; Roku and LG webOS apps still need updates.
+
+A movie database (TMDB) key is no longer built into `Orion_Server/index.js`; enter your own in Orion's metadata settings.
 
 ---
 
@@ -212,7 +240,3 @@ Third-party components keep their own licenses.
 ## 🙏 Built With
 
 Node.js · Express · React · SQLite · FFmpeg · NVIDIA Video Codec SDK · hls.js
-
-## Integrations
-
-Doorbell pop-ups on TVs and Home Assistant support: see [Orion_Integrations](Orion_Integrations/README.md).

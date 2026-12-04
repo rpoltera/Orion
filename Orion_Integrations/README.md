@@ -2,6 +2,8 @@
 
 Everything here is optional. No addresses, keys or tokens are included; each install creates or asks for its own.
 
+Guides: **[Doorbell setup](DOORBELL.md)** and **[Home Assistant setup](HOME_ASSISTANT.md)**.
+
 ## What it does
 
 - **Doorbell pop-up:** while the Orion Android TV app is playing, a person, package or ring shows a refreshing still picture in the bottom right corner. Each TV is chosen separately, and each can keep playing or pause.
@@ -9,6 +11,8 @@ Everything here is optional. No addresses, keys or tokens are included; each ins
 - **Settings:** Orion, Settings, Integrations. They use Orion's own sign-in (administrators only). If Orion has no accounts, no sign-in is needed on the home network.
 
 ## Install (on the machine running Orion)
+
+Needs Linux with systemd, Python 3 and a copy of this repository. `ffmpeg` is used, if present, to shrink large camera pictures.
 
 ```bash
 cd Orion_Integrations
