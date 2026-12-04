@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orion: Home Assistant</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#07090f; color:#f2f4fa; font:15px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:24px 18px 60px; }
+  h1 { font-size:22px; margin-bottom:4px; } h2 { font-size:16px; margin:30px 0 6px; }
+  p, li { color:#aab2c8; margin:4px 0 10px; font-size:13px; }
+  label { display:block; margin:12px 0 4px; font-size:13px; color:#c3c9da; }
+  input { width:100%; padding:11px 12px; border-radius:8px; border:2px solid #232838; background:#121621; color:#fff; font-size:15px; }
+  button, .button { display:inline-block; margin:10px 8px 0 0; padding:10px 16px; border-radius:8px; border:2px solid #232838; background:#1a2030; color:#fff; font:600 14px inherit; cursor:pointer; text-decoration:none; }
+  button.main { background:#2d56c9; border-color:#5b8cff; }
+  code { word-break:break-all; background:#121621; padding:8px; display:block; border-radius:6px; font-size:13px; color:#fff; margin-top:4px; }
+  .state { padding:10px 12px; border-radius:8px; background:#121621; margin:8px 0; color:#f2f4fa; }
+  #msg { position:sticky; bottom:0; padding:10px 0; min-height:42px; background:#07090f; }
+  .bad { color:#ff8080; } .good { color:#5bd48a; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Home Assistant</h1>
+  <p>Connect Orion and Home Assistant. Both parts are optional.</p>
+
+  <section id="gate" class="hidden">
+    <p id="gate-text"></p>
+    <p><a id="to-orion" href="#" target="_top" style="color:#8fb0ff">Open Orion Settings</a></p>
+  </section>
+  <section id="settings" class="hidden">
+    <h2>A. Let Orion reach Home Assistant</h2>
+    <p>Needed if the simple doorbell should use a Home Assistant camera or sensors.</p>
+    <label for="ha_url">Home Assistant address (IP and port, or name)</label>
+    <input id="ha_url" placeholder="homeassistant.local:8123">
+    <label for="ha_token">Home Assistant access token</label>
+    <input id="ha_token" type="password" autocomplete="off">
+    <p>To make a token: in Home Assistant, click your name, open Security, then Long-lived access tokens, and create one.</p>
+    <button class="main" id="save">Save and test</button>
+    <div class="state" id="reach">Not tested yet.</div>
+
+    <h2>B. Add Orion to Home Assistant (full integration)</h2>
+    <p>Your TVs appear in Home Assistant, and automations can put cameras and messages on them.</p>
+    <div class="state" id="seen"></div>
+    <ol>
+      <li>Download the integration files.<br><a class="button" href="/doorbell/orion-homeassistant.zip" download>Download</a></li>
+      <li>Unzip them into your Home Assistant configuration folder (the one holding <b>configuration.yaml</b>), then restart Home Assistant.</li>
+      <li>In Home Assistant open <b>Settings, Devices &amp; services, Add integration</b> and pick <b>Orion</b>.</li>
+      <li>Enter this Orion address:<code id="address"></code></li>
+      <li>Enter this key. Keep it private.<code id="key"></code>
+        <button id="show">Show key</button><button id="copy">Copy key</button></li>
+    </ol>
+    <p>For a ready-made doorbell automation: Home Assistant, <b>Settings, Automations &amp; scenes, Blueprints, Orion doorbell</b>.</p>
+  </section>
+
+  <div id="msg" role="status"></div>
+</main>
+<script>
+(function () {
+  var key = '', timer = null;
+  var token = '';
+  try {
+    var m = /[#&]orion=([^&]*)/.exec(location.hash);
+    if (m) { token = decodeURIComponent(m[1]); sessionStorage.setItem('orionToken', token); history.replaceState(null, '', location.pathname); }
+    else token = sessionStorage.getItem('orionToken') || '';
+  } catch (e) {}
+  function el(id) { return document.getElementById(id); }
+  function say(text, good) { el('msg').textContent = text || ''; el('msg').className = good ? 'good' : 'bad'; }
+  function call(what, body) {
+    var options = { headers: { 'X-Orion-Token': token } };
+    if (body) { options.method = 'POST'; options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
+    return fetch('/doorbell/api/' + what, options).then(function (r) {
+      return r.json().then(function (j) {
+        if (r.status === 401 || r.status === 403) { show(false, j.error); }
+        if (!r.ok) throw new Error(j.error || 'That did not work.');
+        return j;
+      });
+    });
+  }
+  function fail(e) { say(e.message); }
+  function show(signedIn, why) {
+    el('gate').className = signedIn ? 'hidden' : '';
+    el('settings').className = signedIn ? '' : 'hidden';
+    el('gate-text').textContent = why || '';
+  }
+  function dots() { el('key').textContent = key.replace(/./g, '•'); el('show').textContent = 'Show key'; }
+  function seen(c) {
+    var s = c.integration_seen;
+    el('seen').textContent = s === null ? 'Not connected yet.' : s < 60 ? 'Connected: Home Assistant is talking to Orion.' : 'Home Assistant last talked to Orion ' + Math.round(s / 60) + ' minutes ago.';
+    el('seen').className = 'state ' + (s !== null && s < 60 ? 'good' : '');
+  }
+  function test() {
+    el('reach').textContent = 'Testing...';
+    return call('devices').then(function (d) {
+      el('reach').textContent = 'Orion reaches Home Assistant: ' + d.cameras.length + ' cameras found.'; el('reach').className = 'state good';
+    }).catch(function (e) { el('reach').textContent = e.message; el('reach').className = 'state bad'; });
+  }
+  function fill() {
+    return call('config').then(function (c) {
+      el('ha_url').value = c.ha_url; el('ha_token').value = '';
+      el('ha_token').placeholder = c.has_ha_token ? 'saved; leave empty to keep it' : '';
+      el('address').textContent = location.host;
+      key = c.ha_key; dots(); seen(c); show(true);
+      clearInterval(timer);
+      timer = setInterval(function () { call('config').then(seen).catch(function () { clearInterval(timer); }); }, 10000);
+      if (c.has_ha_token) test(); else el('reach').textContent = 'Not set up.';
+    });
+  }
+  el('save').onclick = function () {
+    say('');
+    call('config', { ha_url: el('ha_url').value, ha_token: el('ha_token').value }).then(fill).then(function () { say('Saved.', true); }).catch(fail);
+  };
+  el('show').onclick = function () {
+    if (el('key').textContent === key) { dots(); } else { el('key').textContent = key; el('show').textContent = 'Hide key'; }
+  };
+  el('copy').onclick = function () {
+    var t = document.createElement('textarea'); t.value = key; document.body.appendChild(t); t.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    t.remove(); say(ok ? 'Key copied.' : 'Could not copy. Press Show key and copy it by hand.', ok);
+  };
+  el('to-orion').href = location.protocol + '//' + location.hostname + ':3001/settings';
+  fill().catch(function (e) { show(false, e.message); });
+})();
+</script>
+</body>
+</html>

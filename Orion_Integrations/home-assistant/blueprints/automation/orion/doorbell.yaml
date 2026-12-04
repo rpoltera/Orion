@@ -1,0 +1,123 @@
+blueprint:
+  name: Orion doorbell
+  description: >
+    Shows your doorbell camera on the Orion TVs you pick and sends it to your phone.
+    First untick "Watch the doorbell" on Orion's doorbell page, so only one of the two handles it.
+  domain: automation
+  input:
+    camera:
+      name: Doorbell camera
+      selector:
+        entity:
+          domain: camera
+    tvs:
+      name: TVs
+      description: Leave empty to use the TVs ticked on Orion's doorbell page.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: orion
+            domain: media_player
+    pause_tvs:
+      name: TVs that pause
+      description: >
+        These pause the show while the picture is up; the others keep playing. Pick them from the TVs above.
+        If TVs above is empty, the pause choices on Orion's doorbell page apply.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: orion
+            domain: media_player
+    person:
+      name: Person sensor
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: [binary_sensor, event, input_boolean]
+    package:
+      name: Package sensor
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: [binary_sensor, event, input_boolean]
+    ring:
+      name: Doorbell button
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: [binary_sensor, event, input_boolean]
+    where:
+      name: Name shown on the TV
+      default: Front door
+      selector:
+        text:
+    seconds:
+      name: Seconds the picture stays up
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 120
+    quiet:
+      name: Quiet seconds between person alerts
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 3600
+    phone:
+      name: Also send to the phone
+      default: true
+      selector:
+        boolean:
+
+mode: restart
+
+triggers:
+  - trigger: state
+    entity_id: !input person
+    id: person
+  - trigger: state
+    entity_id: !input package
+    id: package
+  - trigger: state
+    entity_id: !input ring
+    id: ring
+
+variables:
+  quiet: !input quiet
+
+conditions:
+  - condition: template
+    value_template: >
+      {{ trigger.from_state is not none and trigger.to_state is not none
+         and trigger.from_state.state not in ['unavailable']
+         and trigger.to_state.state not in ['unavailable', 'unknown']
+         and trigger.from_state.state != trigger.to_state.state
+         and (trigger.to_state.domain == 'event' or trigger.to_state.state == 'on') }}
+  - condition: template
+    value_template: >
+      {{ trigger.id != 'person' or this.attributes.last_triggered is none
+         or (now() - this.attributes.last_triggered).total_seconds() > quiet }}
+
+actions:
+  - action: orion.show_camera
+    data:
+      camera: !input camera
+      tvs: !input tvs
+      pause_tvs: !input pause_tvs
+      kind: "{{ trigger.id }}"
+      message: "{{ {'person': 'Person at the door', 'package': 'Package delivery', 'ring': 'Someone rang the doorbell'}[trigger.id] }}"
+      where: !input where
+      seconds: !input seconds
+      phone: !input phone

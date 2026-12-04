@@ -212,3 +212,7 @@ Third-party components keep their own licenses.
 ## 🙏 Built With
 
 Node.js · Express · React · SQLite · FFmpeg · NVIDIA Video Codec SDK · hls.js
+
+## Integrations
+
+Doorbell pop-ups on TVs and Home Assistant support: see [Orion_Integrations](Orion_Integrations/README.md).

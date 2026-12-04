@@ -1,0 +1,42 @@
+show_camera:
+  fields:
+    camera:
+      selector:
+        entity:
+          domain: camera
+    tvs:
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: orion
+            domain: media_player
+    pause_tvs:
+      selector:
+        entity:
+          multiple: true
+          filter:
+            integration: orion
+            domain: media_player
+    kind:
+      default: notice
+      selector:
+        select:
+          options: [notice, person, package, ring]
+    message:
+      selector:
+        text:
+    where:
+      selector:
+        text:
+    seconds:
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 120
+          unit_of_measurement: s
+    phone:
+      default: true
+      selector:
+        boolean:

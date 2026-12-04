@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orion doorbell</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#07090f; color:#f2f4fa; font:15px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:24px 18px 60px; }
+  h1 { font-size:22px; } h2 { font-size:16px; margin:28px 0 6px; }
+  p, .note { color:#8a93ab; margin:4px 0 10px; font-size:13px; }
+  label { display:block; margin:12px 0 4px; font-size:13px; color:#c3c9da; }
+  input, select { width:100%; padding:11px 12px; border-radius:8px; border:2px solid #232838; background:#121621; color:#fff; font-size:15px; }
+  input[type=checkbox] { width:auto; margin-right:8px; }
+  button { margin:14px 8px 0 0; padding:11px 18px; border-radius:8px; border:2px solid #232838; background:#1a2030; color:#fff; font-weight:600; cursor:pointer; }
+  button.main { background:#2d56c9; border-color:#5b8cff; }
+  #msg { position:sticky; bottom:0; padding:10px 0; min-height:42px; background:#07090f; }
+  .bad { color:#ff8080; } .good { color:#5bd48a; }
+  img { max-width:100%; border-radius:8px; margin-top:10px; }
+  code { word-break:break-all; background:#121621; padding:8px; display:block; border-radius:6px; font-size:12px; }
+  .hidden { display:none; }
+  .tv { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:12px 0; }
+  .tv input:not([type=checkbox]) { flex:1; min-width:180px; width:auto; }
+  .tv .note { flex-basis:100%; margin:0 0 0 26px; }
+  .tv label { flex-basis:100%; margin:0 0 0 26px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Orion doorbell</h1>
+
+  <section id="gate" class="hidden">
+    <p id="gate-text"></p>
+    <p><a id="to-orion" href="#" target="_top" style="color:#8fb0ff">Open Orion Settings</a></p>
+  </section>
+  <section id="settings" class="hidden">
+    <label><input id="enabled" type="checkbox">Watch the doorbell (simple doorbell, optional)</label>
+    <p>Leave this unticked if a Home Assistant automation handles your doorbell.</p>
+    <label><input id="tv" type="checkbox">Show the picture on the TV while something is playing</label>
+    <label><input id="phone" type="checkbox">Send a notification to the phone (ntfy)</label>
+    <label for="name">Name shown on the TV</label>
+    <input id="name">
+
+    <h2>Which TVs show the picture</h2>
+    <p>Only ticked TVs show it. Tick "Pause the show" under a TV to pause it while the picture is up; otherwise it keeps playing. The list holds TVs Orion has seen, plus Rokus found on your network. New ones start unticked.</p>
+    <div id="tvs"></div>
+    <button id="scan">Find TVs</button>
+    <label for="new-ip">Or add a TV by IP address</label>
+    <input id="new-ip" placeholder="192.168.1.20">
+    <button id="add-tv">Add TV</button>
+
+    <h2>1. Home Assistant (skip if you use a camera address below)</h2>
+    <p id="ha-state"></p>
+    <p><a href="/doorbell/home-assistant" style="color:#8fb0ff">Set up the connection (Integrations, Home Assistant)</a></p>
+    <button id="devices">Find my doorbell</button>
+
+    <h2>2. Your doorbell</h2>
+    <label for="camera">Camera</label><select id="camera"></select>
+    <label for="person">Person sensor</label><select id="person"></select>
+    <label for="package">Package sensor</label><select id="package"></select>
+    <label for="ring">Doorbell button</label><select id="ring"></select>
+
+    <h2>Or any other camera</h2>
+    <p>A still-picture address from the camera. If filled in, it is used instead of the Home Assistant camera.</p>
+    <label for="snapshot_url">Picture address</label>
+    <input id="snapshot_url" placeholder="camera-address/snapshot.jpg">
+    <label for="snapshot_user">Camera user name</label>
+    <input id="snapshot_user" autocomplete="off">
+    <label for="snapshot_password">Camera password</label>
+    <input id="snapshot_password" type="password" autocomplete="new-password">
+
+    <h2>Timing</h2>
+    <label for="seconds">Seconds the picture stays up</label><input id="seconds" type="number" min="5" max="120">
+    <label for="cooldown">Quiet seconds before the same kind of alert shows again</label><input id="cooldown" type="number" min="0" max="3600">
+
+    <button class="main" id="save">Save</button>
+    <button id="look">Check the camera picture</button>
+    <button id="test">Show a test on the TV</button>
+    <div><img id="preview" class="hidden" alt="Camera picture"></div>
+
+    <h2>For doorbells without Home Assistant</h2>
+    <p>Anything that can call a web address can start an alert. Change type to person, package or ring.</p>
+    <code id="hook"></code>
+  </section>
+
+  <div id="msg" role="status"></div>
+</main>
+<script>
+(function () {
+  var token = '';
+  try {
+    var m = /[#&]orion=([^&]*)/.exec(location.hash);
+    if (m) { token = decodeURIComponent(m[1]); sessionStorage.setItem('orionToken', token); history.replaceState(null, '', location.pathname); }
+    else token = sessionStorage.getItem('orionToken') || '';
+  } catch (e) {}
+  var FIELDS = ['name', 'snapshot_url', 'snapshot_user', 'seconds', 'cooldown'];
+  var PICKS = ['camera', 'person', 'package', 'ring'];
+  function el(id) { return document.getElementById(id); }
+  function say(text, good) { el('msg').textContent = text || ''; el('msg').className = good ? 'good' : 'bad'; }
+  function call(what, body) {
+    var options = { headers: { 'X-Orion-Token': token } };
+    if (body) { options.method = 'POST'; options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
+    return fetch('/doorbell/api/' + what, options).then(function (r) {
+      return r.json().then(function (j) {
+        if (r.status === 401 || r.status === 403) { show(false, j.error); }
+        if (!r.ok) throw new Error(j.error || 'That did not work.');
+        return j;
+      });
+    });
+  }
+  function fail(e) { say(e.message); }
+  function show(signedIn, why) {
+    el('gate').className = signedIn ? 'hidden' : '';
+    el('settings').className = signedIn ? '' : 'hidden';
+    el('gate-text').textContent = why || '';
+  }
+  function choose(id, items, value) {
+    var s = el(id);
+    s.innerHTML = '';
+    var list = [['', '(none)']].concat(items);
+    if (value && !list.some(function (i) { return i[0] === value; })) list.push([value, value]);
+    list.forEach(function (i) {
+      var o = document.createElement('option');
+      o.value = i[0];
+      o.textContent = i[0] ? i[1] + '  [' + i[0] + ']' : i[1];
+      s.appendChild(o);
+    });
+    s.value = value || '';
+  }
+  function tvRow(tv) {
+    var row = document.createElement('div'), box = document.createElement('input'), name = document.createElement('input'), where = document.createElement('div');
+    row.className = 'tv'; row.setAttribute('data-ip', tv.ip);
+    box.type = 'checkbox'; box.checked = tv.on; box.setAttribute('aria-label', 'Show on ' + tv.name);
+    name.value = tv.name; name.setAttribute('aria-label', 'Name of the TV at ' + tv.ip);
+    where.className = 'note';
+    where.textContent = [tv.what, tv.ip, tv.seen ? 'last seen ' + tv.seen : '', tv.ready === false ? 'Not yet: ' + tv.note : ''].filter(Boolean).join('  ·  ');
+    var choice = document.createElement('label'), pause = document.createElement('input');
+    pause.type = 'checkbox'; pause.className = 'pause'; pause.checked = !!tv.pause;
+    choice.appendChild(pause); choice.appendChild(document.createTextNode('Pause the show while the doorbell picture is up'));
+    row.appendChild(box); row.appendChild(name);
+    if (tv.ready !== false) row.appendChild(choice);
+    row.appendChild(where);
+    el('tvs').appendChild(row);
+  }
+  function tvValues() {
+    return Array.prototype.map.call(document.querySelectorAll('.tv'), function (r) {
+      var i = r.querySelectorAll('input');
+      var p = r.querySelector('.pause');
+      return { ip: r.getAttribute('data-ip'), on: i[0].checked, name: i[1].value, pause: !!(p && p.checked) };
+    });
+  }
+  function listTvs() {
+    return call('tvs').then(function (d) { el('tvs').innerHTML = ''; d.tvs.forEach(tvRow); }).catch(fail);
+  }
+  function fill() {
+    return call('config').then(function (c) {
+      FIELDS.forEach(function (f) { el(f).value = c[f]; });
+      ['enabled', 'tv', 'phone'].forEach(function (f) { el(f).checked = c[f]; });
+      PICKS.forEach(function (p) { choose(p, [], c[p]); });
+      el('snapshot_password').value = '';
+      el('ha-state').textContent = c.has_ha_token ? 'Connection saved: ' + c.ha_url : 'Not connected to Home Assistant yet.';
+      el('snapshot_password').placeholder = c.has_snapshot_password ? 'saved; leave empty to keep it' : '';
+      el('hook').textContent = location.origin + '/doorbell/hook/' + c.hook_key + '?type=person';
+      show(true);
+      if (c.problem) say(c.problem);
+      listTvs();
+      if (c.has_ha_token) return findDevices(c);
+    });
+  }
+  function findDevices(c) {
+    return call('devices').then(function (d) {
+      choose('camera', d.cameras, c.camera);
+      ['person', 'package', 'ring'].forEach(function (p) { choose(p, d.sensors, c[p]); });
+    }).catch(fail);
+  }
+  function values() {
+    var body = { snapshot_password: el('snapshot_password').value, tvs: tvValues() };
+    ['enabled', 'tv', 'phone'].forEach(function (f) { body[f] = el(f).checked; });
+    FIELDS.concat(PICKS).forEach(function (f) { body[f] = el(f).value; });
+    return body;
+  }
+  function save() { return call('config', values()).then(fill); }
+  el('scan').onclick = function () {
+    say('Looking for TVs. This can take half a minute...', true);
+    save().then(function () { return call('scan', {}); }).then(function (j) { return listTvs().then(function () { say('Found ' + j.rokus + ' Roku device(s). Tick the TVs you want, then Save.', true); }); }).catch(fail);
+  };
+  el('add-tv').onclick = function () {
+    var ip = el('new-ip').value.trim();
+    if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) { say('Enter an IP address such as 192.168.1.20.'); return; }
+    if (!document.querySelector('.tv[data-ip="' + ip + '"]')) tvRow({ ip: ip, name: 'TV', on: true, what: 'Added by hand', seen: '' });
+    el('new-ip').value = ''; say('Added. Press Save to keep it.', true);
+  };
+  el('save').onclick = function () { say(''); save().then(function () { say('Saved.', true); }).catch(fail); };
+  el('devices').onclick = function () { say('Looking...', true); save().then(function () { return call('devices'); }).then(function (d) { say('Found ' + d.cameras.length + ' cameras. Choose your doorbell below, then Save.', true); }).catch(fail); };
+  el('look').onclick = function () {
+    say('Getting a picture...', true);
+    save().then(function () { return call('picture'); }).then(function (j) {
+      el('preview').src = 'data:image/jpeg;base64,' + j.image; el('preview').className = ''; say('This is what the TV would show.', true);
+    }).catch(fail);
+  };
+  el('test').onclick = function () { save().then(function () { return call('test', {}); }).then(function () { say('Test started. It shows only on a TV that is playing something.', true); }).catch(fail); };
+  el('to-orion').href = location.protocol + '//' + location.hostname + ':3001/settings';
+  fill().catch(function (e) { show(false, e.message); });
+})();
+</script>
+</body>
+</html>

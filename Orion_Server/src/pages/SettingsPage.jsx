@@ -2702,6 +2702,13 @@ const TAB_GROUPS = [
     ]
   },
   {
+    label: 'Integrations',
+    tabs: [
+      { id: 'homeassistant', icon: Zap,   label: 'Home Assistant' },
+      { id: 'doorbell',      icon: Clock, label: 'Doorbell' },
+    ]
+  },
+  {
     label: 'System',
     tabs: [
       { id: 'apis',        icon: GitBranch, label: 'API Keys' },
@@ -3000,7 +3007,7 @@ const TAB_GROUPS = [
                 <div style={{ fontSize:12, color:'var(--text-muted)', marginTop:2 }}>Manage CIFS/Samba mounts for your NAS</div>
               </div>
               <button className="btn btn-primary btn-sm" onClick={() => {
-                const src = window.prompt('NAS share path (e.g. //192.168.0.245/media):');
+                const src = window.prompt('NAS share path (e.g. //192.168.1.10/media):');
                 if (!src) return;
                 const mp = window.prompt('Mount point (e.g. /mnt/media):');
                 if (!mp) return;
@@ -3022,7 +3029,7 @@ const TAB_GROUPS = [
             <div style={{ fontWeight:700, fontSize:14, marginBottom:6 }}>📁 StreamForge Data Directory</div>
             <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:12 }}>
               Where StreamForge stores its channels, EPG, streams, and schedules. Defaults to AppData if left blank.
-              Use a UNC path to store on your NAS (e.g. <code style={{ background:'rgba(255,255,255,0.06)', padding:'1px 6px', borderRadius:4 }}>\\192.168.0.245\config\streamforge</code>).
+              Use a UNC path to store on your NAS (e.g. <code style={{ background:'rgba(255,255,255,0.06)', padding:'1px 6px', borderRadius:4 }}>\\192.168.1.10\config\streamforge</code>).
               Restart Orion after changing.
             </div>
             <div style={{ display:'flex', gap:8 }}>
@@ -3055,7 +3062,7 @@ const TAB_GROUPS = [
               <div key={i} style={{ display:'flex', gap:8, marginBottom:8, alignItems:'center' }}>
                 <input style={{ flex:1, padding:'7px 10px', background:'var(--bg-tertiary)', border:'1px solid var(--border)', borderRadius:'var(--radius)', color:'var(--text-primary)', fontSize:12 }}
                   value={m.unc} onChange={e => { const n=[...pathMappings]; n[i]={...n[i],unc:e.target.value}; setPathMappings(n); }}
-                  placeholder="\\192.168.0.245\media" />
+                  placeholder="\\192.168.1.10\media" />
                 <span style={{ color:'var(--text-muted)' }}>to</span>
                 <input style={{ flex:1, padding:'7px 10px', background:'var(--bg-tertiary)', border:'1px solid var(--border)', borderRadius:'var(--radius)', color:'var(--text-primary)', fontSize:12 }}
                   value={m.local} onChange={e => { const n=[...pathMappings]; n[i]={...n[i],local:e.target.value}; setPathMappings(n); }}
@@ -3558,7 +3565,7 @@ const TAB_GROUPS = [
                 <input value={extrasSettings.musicVideosPath}
                   onChange={e => setExtrasSettings(prev => ({ ...prev, musicVideosPath: e.target.value }))}
                   onBlur={() => saveExtrasSettings({})}
-                  placeholder="e.g. \\192.168.0.245\media\MusicVids"
+                  placeholder="e.g. \\192.168.1.10\media\MusicVids"
                   style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-tertiary)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', color: 'var(--text-primary)', fontSize: 13, boxSizing: 'border-box' }} />
               </div>
             </div>
@@ -3814,6 +3821,16 @@ const TAB_GROUPS = [
         {activeTab === 'ai' && (
           <AISettings API={API} />
         )}
+
+        {activeTab === 'homeassistant' && (window.location.protocol === 'https:'
+          ? <div style={{ maxWidth: 520 }}>These settings open from your home network. Use Orion by its home network address, not an outside https address.</div>
+          : <iframe key="homeassistant" title="Home Assistant settings" src={`http://${window.location.hostname}:3003/doorbell/home-assistant#orion=${encodeURIComponent(localStorage.getItem('orion_auth_token') || '')}`}
+              style={{ width: '100%', maxWidth: 700, height: '80vh', border: 0, borderRadius: 8 }} />)}
+
+        {activeTab === 'doorbell' && (window.location.protocol === 'https:'
+          ? <div style={{ maxWidth: 520 }}>These settings open from your home network. Use Orion by its home network address, not an outside https address.</div>
+          : <iframe key="doorbell" title="Doorbell settings" src={`http://${window.location.hostname}:3003/doorbell#orion=${encodeURIComponent(localStorage.getItem('orion_auth_token') || '')}`}
+              style={{ width: '100%', maxWidth: 700, height: '80vh', border: 0, borderRadius: 8 }} />)}
 
         {activeTab === 'about' && (
           <div style={{ maxWidth: 520 }}>

@@ -141,7 +141,7 @@ export function MediaContextMenu({ item, x, y, onClose, onPlay, onInfo }) {
 
   const optimize = () => {
     if (!item.filePath) return;
-    const outDir = prompt('Output directory for optimized file:', '\\\\192.168.0.245\\media\\transcoded');
+    const outDir = prompt('Output directory for optimized file:', '\\\\192.168.1.10\\media\\transcoded');
     if (!outDir) return;
     setOptimizeStatus('starting');
     fetch(`${API}/pretranscode/start`, {

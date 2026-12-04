@@ -56,8 +56,8 @@ read -rp "Choose [1/2, default: 1]: " NET_CHOICE
 NET_CHOICE=${NET_CHOICE:-1}
 
 if [[ "$NET_CHOICE" == "2" ]]; then
-  read -rp "  IP address (e.g. 192.168.0.50/24): " STATIC_IP
-  read -rp "  Gateway   (e.g. 192.168.0.1):      " GATEWAY
+  read -rp "  IP address (e.g. 192.168.1.50/24): " STATIC_IP
+  read -rp "  Gateway   (e.g. 192.168.1.1):      " GATEWAY
   NETCONFIG="ip=${STATIC_IP},gw=${GATEWAY}"
 else
   NETCONFIG="ip=dhcp"
@@ -65,7 +65,7 @@ fi
 
 # ── NAS / CIFS mounts ─────────────────────────────────────────────────────────
 echo -e "\n${YW}NAS Configuration (Samba/CIFS):${CL}"
-read -rp "NAS hostname or IP (e.g. 192.168.0.245): " NAS_HOST
+read -rp "NAS hostname or IP (e.g. 192.168.1.10): " NAS_HOST
 read -rp "NAS username [default: guest]:             " NAS_USER; NAS_USER=${NAS_USER:-guest}
 read -rsp "NAS password [leave blank for none]:      " NAS_PASS; echo ""
 

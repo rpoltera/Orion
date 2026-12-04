@@ -2252,7 +2252,7 @@ module.exports = function mountStreamForge(app, orion) {
   });
 
   // ── Stalker Middleware — MAG device support ──────────────────────────────────
-  // Portal URL to enter on MAG: http://192.168.0.228:3001/stalker_portal/c/
+  // Portal URL to enter on MAG: http://192.168.1.20:3001/stalker_portal/c/
   const getBase = req => {
     const raw = req.socket.localAddress || req.headers.host?.split(':')[0] || 'localhost';
     return `http://${raw.replace(/^::ffff:/,'')}:${req.socket.localPort||3001}`;
