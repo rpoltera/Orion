@@ -7,6 +7,8 @@
     <title>Orion</title>
     <!-- hls.js for HLS streaming support -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.7/hls.min.js"></script>
+    <!-- doorbell pop-up from the optional integrations service (Orion_Integrations); only over plain http at home -->
+    <script>if("http:"===location.protocol){var d=document.createElement("script");d.src="http://"+location.hostname+":3003/doorbell/web.js";document.head.appendChild(d)}</script>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run Orion.</noscript>

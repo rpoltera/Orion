@@ -11,8 +11,8 @@ blueprint:
         entity:
           domain: camera
     tvs:
-      name: TVs
-      description: Leave empty to use the TVs ticked on Orion's doorbell page.
+      name: TVs and web browsers
+      description: Leave empty to use the ones ticked on Orion's doorbell page.
       default: []
       selector:
         entity:
@@ -23,7 +23,7 @@ blueprint:
     pause_tvs:
       name: TVs that pause
       description: >
-        These pause the show while the picture is up; the others keep playing. Pick them from the TVs above.
+        These pause the show while the picture is up; the others keep playing. Pick them from those above.
         If TVs above is empty, the pause choices on Orion's doorbell page apply.
       default: []
       selector:
@@ -96,6 +96,8 @@ triggers:
 
 variables:
   quiet: !input quiet
+  # "Run actions" has no trigger: send a plain test notice then.
+  alert_kind: "{{ trigger.id | default('notice') if trigger is defined else 'notice' }}"
 
 conditions:
   - condition: template
@@ -116,8 +118,8 @@ actions:
       camera: !input camera
       tvs: !input tvs
       pause_tvs: !input pause_tvs
-      kind: "{{ trigger.id }}"
-      message: "{{ {'person': 'Person at the door', 'package': 'Package delivery', 'ring': 'Someone rang the doorbell'}[trigger.id] }}"
+      kind: "{{ alert_kind }}"
+      message: "{{ {'person': 'Person at the door', 'package': 'Package delivery', 'ring': 'Someone rang the doorbell', 'notice': 'Doorbell test'}[alert_kind] }}"
       where: !input where
       seconds: !input seconds
       phone: !input phone

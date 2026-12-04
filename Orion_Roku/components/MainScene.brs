@@ -140,6 +140,7 @@ sub init()
     m.navGrid.observeField("itemFocused", "onNavFocused")
     buildNavigationMenu()
     m.video.observeField("state", "onVideoState")
+    initDoorbell()
     m.previewVideo.observeField("state", "onPreviewVideoState")
     m.previewDelay.observeField("fire", "onPreviewDelay")
     m.cardTrailerDelay.observeField("fire", "onCardTrailerDelay")
@@ -2263,6 +2264,7 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
         if key = "back" then finishStartupAnimation()
         return true
     end if
+    if doorbellKey(key) then return true
     if m.settingsPage.visible then
         if key = "back" then
             closeSettingsPage()

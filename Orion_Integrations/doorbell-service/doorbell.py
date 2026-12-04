@@ -19,6 +19,8 @@ DEFAULTS = {"enabled": True, "tv": True, "phone": True, "name": "Front door", "h
             "snapshot_user": "", "snapshot_password": "", "person": "", "package": "", "ring": "",
             "seconds": 20, "cooldown": 60, "hook_key": "", "ha_key": "", "tvs": []}
 MAX_TVS = 60
+# what Orion's own players call themselves when they can show pictures -> the kind of screen
+APPS = {"roku-doorbell": "Roku", "orion-web": "Web browser"}
 ORION_DEVICES = os.environ.get("ORION_DEVICES", "http://127.0.0.1:3001/api/sf/devices")
 ROKU_PORT = int(os.environ.get("ROKU_PORT", 8060))
 SECRETS = ("ha_token", "snapshot_password")
@@ -205,7 +207,7 @@ def platform(agent):
     """(kind of TV, can it show the picture today, why not) for a TV; None for computers and scripts."""
     agent = agent or ""
     if "Roku/" in agent:
-        return "Roku", False, "the Orion Roku app has to be updated first"
+        return "Roku", False, "install the updated Orion Roku app and play something once"
     if re.search(r"web0s|webos", agent, re.I):
         return "LG webOS", False, "the webOS app has to be updated first"
     if "TiviMate" in agent:
@@ -288,11 +290,13 @@ def tv_list(config):
         d, tv = devices.get(ip, {}), saved.get(ip)
         agent = d.get("userAgent", "")
         kind = platform(agent) or (None, None, "")
+        if (tv or {}).get("app") in APPS:                   # its Orion player has asked for alerts, so it can show them
+            kind = (APPS[tv["app"]], True, "")
         if (kind[0] == "Roku" or ip in rokus) and ip not in rokus:
             info = roku(ip, 2)
             if info:
                 rokus[ip] = info
-        info = rokus.get(ip)
+        info = None if kind[0] == "Web browser" else rokus.get(ip)
         if info and not kind[0]:
             kind = platform("Roku/")
         what = kind[0] or "Not identified yet"
@@ -309,18 +313,29 @@ def tv_list(config):
     return sorted(out, key=lambda t: (not t["on"], t["ready"] is not True, t["ip"]))
 
 
-def tv_allowed(ip, agent):
+def tv_allowed(ip, agent, app="", idle=False):
     """Remember each TV that asks. A TV shows pictures only after it is ticked on the settings page."""
+    global seen_tvs
     with lock:
-        last_seen[ip] = time.time()
+        if not idle:                                        # "idle": a browser only saying it exists
+            last_seen[ip] = time.time()
         config = load()
-        for tv in config["tvs"]:
-            if tv["ip"] == ip:
-                return bool(config["tv"] and tv["on"])
-        if len(config["tvs"]) < MAX_TVS:
-            config["tvs"].append({"ip": ip, "name": model_name(agent)[:60], "on": False})
+        tv = next((t for t in config["tvs"] if t["ip"] == ip), None)
+        new = tv is None
+        if new:
+            if len(config["tvs"]) >= MAX_TVS:
+                return False
+            tv = {"ip": ip, "name": model_name(agent)[:60], "on": False}
+            config["tvs"].append(tv)
+        learned = app in APPS and tv.get("app") != app
+        if learned:
+            tv["app"] = app
+            if app == "orion-web" and not tv["name"]:
+                tv["name"] = "Web browser " + ip
+            seen_tvs = (0, [])
+        if new or learned:
             save(config)
-        return False
+        return bool(config["tv"] and tv["on"])
 
 
 def merge_tvs(saved, sent):
@@ -330,8 +345,11 @@ def merge_tvs(saved, sent):
         ip = str(item.get("ip", "")).strip() if isinstance(item, dict) else ""
         if not IP.match(ip):
             raise ValueError("'%s' is not an IP address." % ip[:40])
+        before = by_ip.get(ip, {})
         by_ip[ip] = {"ip": ip, "name": str(item.get("name", "")).strip()[:60], "on": bool(item.get("on")),
-                     "pause": bool(item.get("pause", by_ip.get(ip, {}).get("pause")))}
+                     "pause": bool(item.get("pause", before.get("pause")))}
+        if before.get("app"):                               # learned from the TV, not something the page sets
+            by_ip[ip]["app"] = before["app"]
     return sorted(by_ip.values(), key=lambda t: not t["on"])[:MAX_TVS]
 
 
@@ -395,6 +413,9 @@ def tvs_for_ha():
         elif tv["what"].startswith("Android, Orion app"):
             if time.time() - last_seen.get(ip, 0) < 10:          # the app asks every 2 s, only while playing
                 state, title = "playing", now_watching(ip)
+        elif tv["what"].startswith("Web browser"):
+            if time.time() - last_seen.get(ip, 0) < 10:          # it asks every 2 s, only while playing
+                state = "playing"
         elif time.time() - recent.get(ip, 0) < 90:
             state = "on"
         saved = ticked.get(ip, {})
@@ -522,7 +543,8 @@ def handle(handler, method):
             if query.get("for", [""])[0] == "phone":
                 wanted = load()["phone"] and (not ours or alert["phone"])
             else:
-                wanted = tv_allowed(handler.client_address[0], handler.headers.get("User-Agent", ""))
+                wanted = tv_allowed(handler.client_address[0], handler.headers.get("User-Agent", ""),
+                                    query.get("app", [""])[0], query.get("idle", [""])[0] == "1")
                 if ours:                                    # Home Assistant chose the TVs; the master TV switch still applies
                     wanted = load()["tv"] and handler.client_address[0] in alert["tvs"]
             if wanted and alert and alert["until"] > now:
@@ -537,6 +559,8 @@ def handle(handler, method):
             else:
                 body = {"alert": None}
         return send(handler, 200, body, shared=True)
+    if path == "/doorbell/web.js" and method == "GET":                           # the pop-up for Orion in a browser
+        return send(handler, 200, open(os.path.join(HERE, "web.js"), "rb").read(), "text/javascript; charset=utf-8")
     if path == "/doorbell/snapshot":
         with lock:
             ok = alert and alert["until"] > time.time() and query.get("id", [""])[0] == alert["id"] and picture

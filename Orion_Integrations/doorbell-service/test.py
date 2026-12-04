@@ -118,6 +118,16 @@ try:
     check("Android Orion app can show it, Roku and webOS not yet", tvs["192.0.2.1"]["ready"] and tvs["192.0.2.2"]["ready"] is False and tvs["192.0.2.4"]["ready"] is False)
     check("Roku named and Orion found on it", tvs["127.0.0.9"]["name"] == "Den & TV" if "127.0.0.9" in tvs else False)
     check("Find TVs finds the stand-in Roku", call("/doorbell/api/scan", {})[1]["rokus"] >= 1)
+    call("/doorbell/state?app=roku-doorbell", headers={"User-Agent": "Roku/DVP-16.0"})
+    mine = {t["ip"]: t for t in call("/doorbell/api/tvs")[1]["tvs"]}["127.0.0.1"]
+    check("a Roku running the new Orion app can show it", mine["ready"] is True and mine["what"].startswith("Roku") and mine["on"])
+    call("/doorbell/api/config", {"tvs": [{"ip": "127.0.0.1", "name": "Test TV", "on": True}]})
+    mine = {t["ip"]: t for t in call("/doorbell/api/tvs")[1]["tvs"]}["127.0.0.1"]
+    check("and still can after the page saves", mine["ready"] is True)
+    check("browser pop-up script served", b"orion-doorbell" in call("/doorbell/web.js", raw=True)[1])
+    call("/doorbell/state?app=orion-web", headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/1"})
+    mine = {t["ip"]: t for t in call("/doorbell/api/tvs")[1]["tvs"]}["127.0.0.1"]
+    check("a web browser running Orion can show it", mine["ready"] is True and mine["what"].startswith("Web browser"))
     check("bad address refused", call("/doorbell/api/config", {"tvs": [{"ip": "x"}]})[0] == 400)
     check("no picture without the alert id", call("/doorbell/snapshot?id=wrong")[0] == 404)
     states["event.door_package"] = time.strftime("%Y-%m-%dT%H:%M:%S.000+00:00", time.gmtime())

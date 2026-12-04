@@ -1,7 +1,7 @@
 title=Orion
 major_version=2
 minor_version=7
-build_version=00134
+build_version=00136
 ui_resolutions=hd
 mm_icon_focus_fhd=pkg:/images/orion-icon-fhd.png
 mm_icon_focus_hd=pkg:/images/orion-icon-hd.png

@@ -1,4 +1,4 @@
-# Orion for Roku — 2.7.134
+# Orion for Roku — 2.7.136
 
 The native SceneGraph/BrightScript Roku app for [Orion](../README.md).
 
@@ -12,6 +12,7 @@ The native SceneGraph/BrightScript Roku app for [Orion](../README.md).
 - **Live TV** — Orion's live channels with a program guide
 - **Search** — search your Orion library
 - **Profiles** — pick a profile and sign in with its PIN or password
+- **Doorbell pop-up** (optional) — while something plays, a doorbell picture appears bottom right, and the show can pause. See [the doorbell guide](../Orion_Integrations/DOORBELL.md)
 - **Volume leveling** — on by default; turn it off in the app's Settings. The app sends this choice to the server when starting library video
 
 ## Requirements
@@ -21,7 +22,7 @@ The native SceneGraph/BrightScript Roku app for [Orion](../README.md).
 
 ## Sideloading
 
-1. Zip the **contents** of this folder, so that `manifest` is at the top level of the zip.
+1. Zip the **contents** of this folder, so that `manifest` is at the top level of the zip. Include only `manifest`, `source`, `components` and `images`; Roku's package analysis flags other files such as this README.
 2. Enable **Developer Mode** on the Roku.
 3. Open `http://<roku-ip>` from a computer on the same network, sign in, and upload the zip.
 4. Open Orion on the Roku.

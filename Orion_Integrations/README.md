@@ -6,8 +6,8 @@ Guides: **[Doorbell setup](DOORBELL.md)** and **[Home Assistant setup](HOME_ASSI
 
 ## What it does
 
-- **Doorbell pop-up:** while the Orion Android TV app is playing, a person, package or ring shows a refreshing still picture in the bottom right corner. Each TV is chosen separately, and each can keep playing or pause.
-- **Home Assistant:** TVs appear as media players (reporting only), and the action `orion.show_camera` puts a camera or a message on them. A blueprint builds the doorbell automation.
+- **Doorbell pop-up:** while a show is playing, a person, package or ring shows a refreshing still picture in the bottom right corner. Each screen is chosen separately, and each can keep playing or pause.
+- **Home Assistant:** TVs and web browsers appear as media players (reporting only), and the action `orion.show_camera` puts a camera or a message on them. A blueprint builds the doorbell automation.
 - **Settings:** Orion, Settings, Integrations. They use Orion's own sign-in (administrators only). If Orion has no accounts, no sign-in is needed on the home network.
 
 ## Install (on the machine running Orion)
@@ -28,7 +28,11 @@ The service listens on port 3003. Keep it on your home network; do not forward o
 | TV app | Pop-up picture |
 |---|---|
 | Orion Android app (`Orion_Server/server/iptv-app`) | Yes |
-| Roku, LG webOS, other players | Listed, but cannot show it yet |
+| Orion Roku app 2.7.136 or later (`Orion_Roku`) | Yes |
+| Orion in a web browser, opened by its home `http` address | Yes |
+| LG webOS, other players | Listed, but cannot show it yet |
+
+A Roku or a browser appears in the list once its Orion player has been used; new ones start unticked.
 
 The Android app page is in `Orion_Server/server/iptv-app`. Packaging it into an APK is not included here.
 

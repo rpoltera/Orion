@@ -900,6 +900,14 @@
       <FloatFieldInterpolator key="[0,0.22,0.44,0.66,0.88,1]" keyValue="[0,1,0,1,0,0.6]" fieldToInterp="startupGlow.opacity" />
     </Animation>
     <Timer id="startupTimeout" duration="6" repeat="false" />
+    <Group id="bellPopup" translation="[840,366]" visible="false">
+      <Rectangle width="400" height="314" color="0x111315F2" />
+      <Rectangle width="400" height="4" color="0xE5A00DFF" />
+      <Poster id="bellPictureA" translation="[8,12]" width="384" height="240" loadWidth="384" loadHeight="240" loadDisplayMode="scaleToFit" opacity="0" />
+      <Poster id="bellPictureB" translation="[8,12]" width="384" height="240" loadWidth="384" loadHeight="240" loadDisplayMode="scaleToFit" opacity="0" />
+      <Label id="bellLabel" translation="[12,258]" width="376" height="28" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="bellHint" translation="[12,286]" width="376" height="22" font="font:SmallestSystemFont" color="0xB7C0CCFF" />
+    </Group>
   </children>
   <script type="text/brightscript" uri="pkg:/components/RokuSignIn.brs" />
   <script type="text/brightscript" uri="pkg:/components/ServerSettings.brs" />
@@ -907,4 +915,5 @@
   <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
   <script type="text/brightscript" uri="pkg:/components/MusicPlayer.brs" />
   <script type="text/brightscript" uri="pkg:/components/MusicHero.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Doorbell.brs" />
 </component>

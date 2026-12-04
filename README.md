@@ -45,6 +45,7 @@ Created by **Raymond Poltera**
 - Home sections, order and visibility come from the server's Home Layout
 - Movies, TV, music, music videos, search and live TV
 - Profile sign-in, with access rules enforced by the server
+- Optional doorbell pop-up while something plays (version 2.7.136)
 
 See [Roku setup](#-roku-setup) below.
 
@@ -119,9 +120,9 @@ New in December 2026. Everything here is optional.
 
 | Feature | Details |
 |---|---|
-| Doorbell pop-up | A person, package or ring shows a refreshing still picture in the bottom right of the TV while a show plays |
+| Doorbell pop-up | A person, package or ring shows a refreshing still picture in the bottom right of the screen while a show plays |
 | Pause or keep playing | Chosen separately for each TV |
-| Choose your TVs | Orion lists the Android, Roku and LG webOS TVs it knows; only ticked ones show anything |
+| Choose your TVs | Orion lists the TVs and web browsers it knows; only the ones you choose show anything |
 | Any doorbell | A Home Assistant camera and sensors, or a camera's picture address plus a web trigger |
 | Home Assistant integration | TVs appear as media players; the action `orion.show_camera` and a doorbell blueprint put cameras and messages on them |
 | Settings | Orion, Settings, **Integrations**, using your Orion administrator sign-in |
@@ -134,7 +135,7 @@ New in December 2026. Everything here is optional.
 - [Doorbell setup](Orion_Integrations/DOORBELL.md)
 - [Home Assistant setup](Orion_Integrations/HOME_ASSISTANT.md)
 
-Only the Orion Android app can show the pop-up today; Roku and LG webOS apps still need updates.
+The Orion Android app, the Roku app (2.7.136 or later) and Orion in a web browser on your home network can show the pop-up; the LG webOS app cannot yet.
 
 A movie database (TMDB) key is no longer built into `Orion_Server/index.js`; enter your own in Orion's metadata settings.
 

@@ -12,7 +12,7 @@ id orion >/dev/null 2>&1 || useradd --system --no-create-home orion
 mkdir -p "$dest" "$data/box-logs" "$data/doorbell"
 chown orion "$data/box-logs" "$data/doorbell"
 chmod 700 "$data/doorbell"
-for f in receiver.py doorbell.py doorbell.html homeassistant.html; do
+for f in receiver.py doorbell.py doorbell.html homeassistant.html web.js; do
     install -m 644 "$here/doorbell-service/$f" "$dest/$f"
 done
 

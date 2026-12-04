@@ -490,7 +490,6 @@ function fetchJsonWithTimeout(url as String, timeoutMs as Integer) as Dynamic
     transfer.SetMessagePort(port)
     transfer.SetUrl(url)
     transfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    transfer.InitClientCertificates()
     transfer.AddHeader("Accept", "application/json")
     if m.top.token <> "" then transfer.AddHeader("Authorization", "Bearer " + m.top.token)
     transfer.AsyncGetToString()
@@ -543,7 +542,6 @@ function postJsonWithTimeout(url as String, payload as Object, timeoutMs as Inte
     transfer.SetMessagePort(port)
     transfer.SetUrl(url)
     transfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    transfer.InitClientCertificates()
     transfer.AddHeader("Accept", "application/json")
     transfer.AddHeader("Content-Type", "application/json")
     ' Channel startup is a POST and therefore requires the same saved bearer
