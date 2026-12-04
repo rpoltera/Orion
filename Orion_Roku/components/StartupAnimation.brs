@@ -12,9 +12,7 @@ sub initStartupAnimation()
     m.startupTimeout = m.top.findNode("startupTimeout")
     m.startupImages = [
         m.top.findNode("startupBackground")
-        m.top.findNode("startupLight")
-        m.top.findNode("startupGlow")
-        m.top.findNode("startupTitle")
+        m.top.findNode("startupVeil")
     ]
     for each poster in m.startupImages
         poster.observeField("loadStatus", "startStartupAnimation")

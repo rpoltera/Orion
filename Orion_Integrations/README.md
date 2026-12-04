@@ -28,7 +28,7 @@ The service listens on port 3003. Keep it on your home network; do not forward o
 | TV app | Pop-up picture |
 |---|---|
 | Orion Android app (`Orion_Server/server/iptv-app`) | Yes |
-| Orion Roku app 2.7.136 or later (`Orion_Roku`) | Yes |
+| Orion Roku app 2.7.147 or later (`Orion_Roku`) | Yes |
 | Orion in a web browser, opened by its home `http` address | Yes |
 | LG webOS, other players | Listed, but cannot show it yet |
 

@@ -2,27 +2,18 @@
 <component name="MediaTile" extends="Group">
   <interface>
     <field id="itemContent" type="node" onChange="showContent" />
-    <field id="focusPercent" type="float" onChange="showFocus" />
+    <field id="focusPercent" type="float" onChange="renderFocus" />
   </interface>
   <children>
-    <Rectangle id="focusBorder" translation="[-12,-2]" width="129" height="244" color="0xF2F4F8FF" visible="false" />
-    <Group id="card" translation="[0,90]">
-      <Rectangle id="background" width="104" height="150" color="0x24272BFF" />
-      <Poster id="poster" width="104" height="150" loadWidth="240" loadHeight="320" loadDisplayMode="scaleToFit" />
-      <Rectangle id="menuShade" width="104" height="150" color="0x080A0EE8" visible="false" />
-      <Label id="menuTitle" translation="[7,42]" width="90" height="54" font="font:TinySystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="3" wrap="true" visible="false" />
-      <Label id="menuSubtitle" translation="[7,101]" width="90" height="32" font="font:TinySystemFont" color="0xB8C0D0FF" horizAlign="center" vertAlign="center" maxLines="2" wrap="true" visible="false" />
-    </Group>
-    <Group id="info" translation="[-10,180]" visible="false">
-      <Rectangle width="125" height="60" color="0x080A0EF2" />
-      <Label id="descriptionLine0" translation="[6,2]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
-      <Label id="descriptionLine1" translation="[6,11]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
-      <Label id="descriptionLine2" translation="[6,20]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
-      <Label id="descriptionLine3" translation="[6,29]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
-      <Label id="descriptionLine4" translation="[6,38]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
-      <Label id="descriptionLine5" translation="[6,47]" width="113" height="10" color="0xFFFFFFFF" maxLines="1" wrap="false"><Font role="font" uri="font:SystemFontFile" size="9.5" /></Label>
-    </Group>
-    <Timer id="detailsTimer" duration="5" repeat="false" />
+    <Rectangle id="focusBorder" translation="[-4,-4]" width="136" height="200" color="0xFFFFFFFF" visible="false" />
+    <Rectangle id="background" width="128" height="192" color="0x121621FF" />
+    <Poster id="poster" width="128" height="192" loadDisplayMode="scaleToFit" />
+    <Label id="menuTitle" translation="[8,50]" width="112" height="60" font="font:SmallestBoldSystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="3" wrap="true" visible="false" />
+    <Label id="menuSubtitle" translation="[8,116]" width="112" height="36" font="font:SmallestSystemFont" color="0xB8C0D0FF" horizAlign="center" vertAlign="center" maxLines="2" wrap="true" visible="false" />
+    <Poster id="captionShade" translation="[0,77]" width="236" height="56" uri="pkg:/images/card-fade.png" loadDisplayMode="scaleToFill" visible="false" />
+    <Label id="caption" translation="[10,100]" width="216" height="20" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" maxLines="1" wrap="false" visible="false" />
+    <Rectangle id="progressTrack" translation="[10,124]" width="216" height="3" color="0xFFFFFF55" visible="false" />
+    <Rectangle id="progressFill" translation="[10,124]" width="1" height="3" color="0x5B8CFFFF" visible="false" />
   </children>
   <script type="text/brightscript" uri="pkg:/components/MediaTile.brs" />
 </component>

@@ -45,7 +45,7 @@ Created by **Raymond Poltera**
 - Home sections, order and visibility come from the server's Home Layout
 - Movies, TV, music, music videos, search and live TV
 - Profile sign-in, with access rules enforced by the server
-- Optional doorbell pop-up while something plays (version 2.7.136)
+- Optional doorbell pop-up while something plays (version 2.7.147 or later)
 
 See [Roku setup](#-roku-setup) below.
 
@@ -135,7 +135,7 @@ New in December 2026. Everything here is optional.
 - [Doorbell setup](Orion_Integrations/DOORBELL.md)
 - [Home Assistant setup](Orion_Integrations/HOME_ASSISTANT.md)
 
-The Orion Android app, the Roku app (2.7.136 or later) and Orion in a web browser on your home network can show the pop-up; the LG webOS app cannot yet.
+The Orion Android app, the Roku app (2.7.147 or later) and Orion in a web browser on your home network can show the pop-up; the LG webOS app cannot yet.
 
 A movie database (TMDB) key is no longer built into `Orion_Server/index.js`; enter your own in Orion's metadata settings.
 

@@ -1,10 +1,12 @@
 title=Orion
 major_version=2
 minor_version=7
-build_version=00136
+build_version=00148
 ui_resolutions=hd
 mm_icon_focus_fhd=pkg:/images/orion-icon-fhd.png
 mm_icon_focus_hd=pkg:/images/orion-icon-hd.png
 supports_input_launch=1
-splash_screen_hd=pkg:/images/orion-splash-hd.png
+splash_screen_hd=pkg:/images/splash-new-hd.jpg
+splash_screen_fhd=pkg:/images/splash-new-fhd.jpg
+splash_color=#07090f
 rsg_version=1.3

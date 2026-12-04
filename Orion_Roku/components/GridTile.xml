@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="GridTile" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="showContent" />
+    <field id="selected" type="boolean" onChange="showSelection" />
+  </interface>
+  <children>
+    <Rectangle id="focusBorder" translation="[-4,-4]" width="110" height="162" color="0xFFFFFFFF" visible="false" />
+    <Rectangle id="background" width="102" height="154" color="0x121621FF" />
+    <Label id="name" translation="[6,38]" width="90" height="78" font="font:SmallestBoldSystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="4" wrap="true" />
+    <Poster id="poster" width="102" height="154" loadWidth="204" loadHeight="308" loadDisplayMode="scaleToFit" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/GridTile.brs" />
+</component>

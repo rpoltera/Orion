@@ -75,7 +75,7 @@ data:
   phone: false
 ```
 
-`notice` works whether or not the simple doorbell is on. The other kinds are doorbell events. The pop-up appears only on screens running the Orion Android app, the Orion Roku app (2.7.136 or later) or Orion in a web browser, while they are playing.
+`notice` works whether or not the simple doorbell is on. The other kinds are doorbell events. The pop-up appears only on screens running the Orion Android app, the Orion Roku app (2.7.147 or later) or Orion in a web browser, while they are playing.
 
 ## If something is wrong
 

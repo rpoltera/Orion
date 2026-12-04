@@ -7,7 +7,7 @@ This is the **simple doorbell**. It is optional. If you would rather build it as
 ## Before you start
 
 - Install the integrations service: see [README.md](README.md#install-on-the-machine-running-orion).
-- Something to show it on: a TV running the Orion Android app, a Roku with Orion 2.7.136 or later ([Roku app](../Orion_Roku/README.md)), or Orion in a web browser opened by its home `http` address. LG webOS and other players cannot show the picture yet.
+- Something to show it on: a TV running the Orion Android app, a Roku with Orion 2.7.147 or later ([Roku app](../Orion_Roku/README.md)), or Orion in a web browser opened by its home `http` address. LG webOS and other players cannot show the picture yet.
 - A doorbell or camera, connected one of two ways: through Home Assistant, or with its own still-picture address.
 
 ## Open the settings

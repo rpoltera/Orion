@@ -5,6 +5,7 @@ sub init()
     m.launchComplete = false
     m.launchDialog = false
     m.pendingDeepLink = invalid
+    m.deepLinkShow = invalid
     m.resolvingDeepLink = false
     m.playbackGuideIndex = -1
     m.pageContent = m.top.findNode("pageContent")
@@ -139,6 +140,7 @@ sub init()
     m.navGrid.observeField("itemSelected", "onNavSelected")
     m.navGrid.observeField("itemFocused", "onNavFocused")
     buildNavigationMenu()
+    initLibraryGrid()
     m.video.observeField("state", "onVideoState")
     initDoorbell()
     m.previewVideo.observeField("state", "onPreviewVideoState")
@@ -205,6 +207,13 @@ sub loadHome()
 end sub
 
 sub loadBrowse(section as String, page as Integer)
+    if isGridSection(section) then
+        title = m.gridNextTitle
+        m.gridNextTitle = ""
+        openGrid(section, title, 0, "")
+        return
+    end if
+    m.gridNextTitle = ""
     m.currentView = "browse"
     m.currentSection = section
     m.currentPage = page
@@ -291,6 +300,7 @@ sub startLoader(mode as String, section as String, page as Integer, showName as 
 end sub
 
 sub cancelLoader()
+    m.deepLinkShow = invalid
     if m.loader = invalid then return
     if m.loader.state = "run" then print "[Orion Load] cancel mode="; m.loader.mode; " section="; m.loader.section
     m.loader.unobserveField("payload")
@@ -675,10 +685,7 @@ sub setPageScrollPosition(rowIndex as Integer)
         targetY = -360 - shelfOffset
     end if
 
-    m.shelf1.translation = [90, 474 + shelfOffset]
-    m.shelf1Label.translation = [90, 538 + shelfOffset]
-    m.shelf2.translation = [90, 734 + shelfOffset]
-    m.shelf2Label.translation = [90, 798 + shelfOffset]
+    layoutShelves(shelfOffset)
     m.pageScrollAnimation.control = "stop"
     m.pageScrollInterpolator.keyValue = [m.pageContent.translation, [0, targetY]]
     m.pageScrollAnimation.control = "start"
@@ -697,10 +704,7 @@ sub resetPageScroll()
     m.pageScrollAnimation.control = "stop"
     m.pageContent.translation = [0, 0]
     m.scrollUniformBackground.visible = false
-    m.shelf1.translation = [90, 474]
-    m.shelf1Label.translation = [90, 538]
-    m.shelf2.translation = [90, 734]
-    m.shelf2Label.translation = [90, 798]
+    layoutShelves(0)
 end sub
 
 sub scrollToNextShelf()
@@ -709,6 +713,21 @@ sub scrollToNextShelf()
     if m.shelfContent.getChild(nextRow) = invalid then
         requestNextHubPage()
         return
+    end if
+
+    if m.isHub then
+        upcoming = m.shelfContent.getChild(nextRow)
+        if upcoming.hasField("orionLibrary") then
+            if upcoming.orionLibrary then
+                hubType = m.currentSection
+                title = sectionLabel(hubType)
+                if hubType = "music" then title = "All Music"
+                pushCurrentLocation()
+                m.gridHubContent = m.shelfContent
+                openGrid(hubType, title, 0, hubType)
+                return
+            end if
+        end if
     end if
 
     m.rowScrollBusy = true
@@ -798,11 +817,16 @@ sub queueMusicVideoAutoplay(item as Object)
     m.musicVideoIndex = -1
     m.musicVideoStarting = false
     if item = invalid or item.section <> "musicVideos" then return
-    if m.shelfContent = invalid then return
+    source = m.shelfContent
+    if m.gridActive and m.gridItems <> invalid then
+        source = CreateObject("roSGNode", "ContentNode")
+        source.appendChild(m.gridItems.clone(true))
+    end if
+    if source = invalid then return
 
     foundSelected = false
-    for rowIndex = 0 to m.shelfContent.getChildCount() - 1
-        row = m.shelfContent.getChild(rowIndex)
+    for rowIndex = 0 to source.getChildCount() - 1
+        row = source.getChild(rowIndex)
         if row = invalid then continue for
         for itemIndex = 0 to row.getChildCount() - 1
             candidate = row.getChild(itemIndex)
@@ -847,7 +871,10 @@ sub onLibraryLoaded(event as Dynamic)
     end if
     if m.loader.payload = "" then return
     payload = m.loader.payload
+    ' A finished load is not a cancellation: keep a pending series/season link.
+    pendingShow = m.deepLinkShow
     cancelLoader()
+    m.deepLinkShow = pendingShow
     data = ParseJson(payload)
     if data = invalid then
         m.status.text = "Orion returned unreadable data."
@@ -915,6 +942,16 @@ sub onLibraryError(event as Dynamic)
         m.pendingDeepLink = invalid
         loadHome()
         return
+    end if
+    if m.gridActive and (failedMode = "episodes" or failedMode = "play" or failedMode = "channelPlay") then
+        if failedMode = "episodes" and m.backStack.Count() > 0 then m.backStack.Pop()
+        m.currentView = "grid"
+        if Instr(1, failure, "HTTP 401") = 0 then
+            focusGrid()
+            showPlaybackError(failure)
+            return
+        end if
+        closeGrid()
     end if
     wasStartingNextMusicVideo = m.musicVideoStarting
     m.status.text = failure
@@ -1160,6 +1197,7 @@ sub addFullLibraryRows(root as Object, label as String, items as Object, section
         displayEnd = startAt + endIndex + 1
         if startAt + startIndex > 0 then rowLabel = label + " " + displayStart.ToStr() + "-" + displayEnd.ToStr()
         row = createRow(root, rowLabel)
+        row.orionLibrary = true
         for itemIndex = startIndex to endIndex
             item = items[itemIndex]
             addItem(row, item, stringValue(item, "kind"), section)
@@ -1231,6 +1269,7 @@ sub renderEpisodes(data as Object)
     m.isHub = false
     m.status.text = "Select an episode to play • Back returns to your Orion home"
     focusLibraryShelf()
+    finishDeepLinkShow(data)
 end sub
 
 sub renderGuide(data as Object)
@@ -1307,6 +1346,7 @@ function formatGuideTime(hour as Integer, minute as Integer) as String
 end function
 
 sub setGuideVisible(isVisible as Boolean)
+    if isVisible then closeGrid()
     m.guideBackground.visible = isVisible
     m.guideTitle.visible = isVisible
     m.guideMeta.visible = isVisible
@@ -1366,10 +1406,13 @@ sub addCatalogRow(root as Object, rowData as Object)
     if items = invalid then return
     if items.Count() = 0 then return
     row = createRow(root, stringValue(rowData, "title"))
+    wide = stringValue(rowData, "id") = "continueWatching"
+    row.orionWide = wide
     shown = 0
     for each item in items
         if shown >= 48 then exit for
         addItem(row, item, stringValue(item, "kind"), stringValue(item, "section"))
+        if wide then row.getChild(row.getChildCount() - 1).orionWide = true
         shown = shown + 1
     end for
     section = stringValue(rowData, "section")
@@ -1415,6 +1458,11 @@ sub addItem(row as Object, item as Object, kind as String, section as String)
     node.orionDescription = itemDescription(item)
     node.hdPosterUrl = imageUrl(stringValue(item, "thumbnail"))
     node.showName = stringValue(item, "showName")
+    backdrop = stringValue(item, "backdrop")
+    ' Only web or Orion addresses can be loaded by the Roku.
+    if Left(backdrop, 4) = "http" or Left(backdrop, 5) = "/api/" then node.orionBackdrop = imageUrl(backdrop)
+    node.orionRating = stringValue(item, "rating")
+    node.orionProgress = intValue(item, "progress")
     node.musicAlbum = stringValue(item, "album")
     if kind = "theme" then
         node.accentColor = themeColor(item, "--accent", "6D28D9")
@@ -1471,6 +1519,10 @@ function createNode(row as Object) as Object
         textColor: ""
         mutedColor: ""
         orionDescription: ""
+        orionBackdrop: ""
+        orionRating: ""
+        orionProgress: 0
+        orionWide: false
         musicAlbum: ""
     })
     return node
@@ -1478,6 +1530,7 @@ end function
 
 function createRow(root as Object, label as String) as Object
     row = root.createChild("ContentNode")
+    row.addFields({ orionWide: false, orionLibrary: false })
     row.title = label
     return row
 end function
@@ -1523,14 +1576,51 @@ sub onShelf1Selected()
     activateItem(shelfItem(0, m.shelf1.itemSelected))
 end sub
 
+function rowMetrics(row as Dynamic) as Object
+    wide = false
+    if row <> invalid then
+        if row.hasField("orionWide") then wide = row.orionWide
+    end if
+    if wide then return { width: 236, height: 133, pitch: 250, columns: 4 }
+    return { width: 128, height: 192, pitch: 142, columns: 8 }
+end function
+
+' Size both visible rows and place the lower one under the upper one.
+sub layoutShelves(offset as Integer)
+    top = invalid
+    bottom = invalid
+    if m.shelfContent <> invalid then
+        top = m.shelfContent.getChild(m.shelfStart)
+        bottom = m.shelfContent.getChild(m.shelfStart + 1)
+    end if
+    first = rowMetrics(top)
+    second = rowMetrics(bottom)
+    m.shelf1.itemSize = [first.width, first.height]
+    m.shelf2.itemSize = [second.width, second.height]
+    m.shelf1Label.translation = [56, 398 + offset]
+    m.shelf1.translation = [56, 430 + offset]
+    m.shelf2Label.translation = [56, 430 + first.height + 23 + offset]
+    m.shelf2.translation = [56, 430 + first.height + 53 + offset]
+    m.top.findNode("focusTop").width = first.width + 8
+    m.top.findNode("focusBottom").width = first.width + 8
+    m.top.findNode("focusBottom").translation = [0, first.height + 5]
+    m.top.findNode("focusLeft").height = first.height + 8
+    m.top.findNode("focusRight").height = first.height + 8
+    m.top.findNode("focusRight").translation = [first.width + 5, 0]
+end sub
+
 sub focusLibraryShelf()
+    if m.gridActive then
+        focusGrid()
+        return
+    end if
     m.navActive = false
     m.manualShelfFocus = true
     m.manualItemIndex = 0
     m.shelfWindowStart = 0
     renderActiveShelfWindow()
     m.shelf1.jumpToItem = 0
-    m.manualFocusBorder.translation = [78, 472]
+    m.manualFocusBorder.translation = [52, 426]
     m.manualFocusBorder.visible = true
     renderNavSelection()
     updateManualShelfItem()
@@ -1547,11 +1637,12 @@ sub updateManualShelfItem()
     ' MarkupGrid wraps after ten columns; keep a horizontal window instead.
     previousStart = m.shelfWindowStart
     if m.manualItemIndex < m.shelfWindowStart then m.shelfWindowStart = m.manualItemIndex
-    if m.manualItemIndex >= m.shelfWindowStart + 10 then m.shelfWindowStart = m.manualItemIndex - 9
+    metrics = rowMetrics(row)
+    if m.manualItemIndex >= m.shelfWindowStart + metrics.columns then m.shelfWindowStart = m.manualItemIndex - metrics.columns + 1
     if previousStart <> m.shelfWindowStart then renderActiveShelfWindow()
     visibleColumn = m.manualItemIndex - m.shelfWindowStart
     m.shelf1.jumpToItem = visibleColumn
-    m.manualFocusBorder.translation = [78 + (visibleColumn * 116), 472]
+    m.manualFocusBorder.translation = [52 + (visibleColumn * metrics.pitch), 426]
     item = row.getChild(m.manualItemIndex)
     ' Artwork tiles own their expanding/retracting focus border.
     m.manualFocusBorder.visible = item.hdPosterUrl = ""
@@ -1627,8 +1718,8 @@ sub showFocusPopup(item as Object, index as Dynamic)
         hideFocusPopup()
         return
     end if
-    x = 90 + (index * 178)
-    if x > 890 then x = 890
+    x = 56 + (index * 142)
+    if x > 904 then x = 904
     m.focusPopup.translation = [x, 300]
     m.focusPopupPoster.uri = posterUri(item.hdPosterUrl)
     m.focusPopupPoster.visible = posterUri(item.hdPosterUrl) <> ""
@@ -1649,13 +1740,21 @@ sub hideFocusPopup()
 end sub
 
 function focusedTrailerItem() as Dynamic
+    if m.gridActive then
+        if m.gridRailActive or m.lowMemory or m.video.visible or m.loader <> invalid then return invalid
+        if m.settingsPage.visible or m.top.dialog <> invalid then return invalid
+        return trailerCandidate(gridCurrentItem())
+    end if
     if m.currentView <> "home" and m.currentView <> "browse" then return invalid
     if not m.manualShelfFocus or m.rowScrollBusy or m.lowMemory or m.video.visible then return invalid
     if m.settingsPage.visible or m.top.dialog <> invalid or m.shelfContent = invalid then return invalid
     if m.loader <> invalid and m.loader.mode <> "hubPage" then return invalid
     row = m.shelfContent.getChild(m.shelfStart)
     if row = invalid then return invalid
-    item = row.getChild(m.manualItemIndex)
+    return trailerCandidate(row.getChild(m.manualItemIndex))
+end function
+
+function trailerCandidate(item as Dynamic) as Dynamic
     if item = invalid then return invalid
     if item.orionKind = "show" and (item.showName <> "" or item.title <> "") then return item
     if item.mediaId = "" then return invalid
@@ -1691,16 +1790,29 @@ sub playCardTrailer(url as String)
         finishCardTrailer()
         return
     end if
-    column = m.manualItemIndex - m.shelfWindowStart
+    if m.gridActive then
+        column = m.gridIndex mod 10
+        cardX = 56 + column * 114
+        cardY = 72 + (Int(m.gridIndex / 10) - m.gridTopRow) * 162
+        cardWidth = 102
+        cardHeight = 154
+    else
+        column = m.manualItemIndex - m.shelfWindowStart
+        metrics = rowMetrics(m.shelfContent.getChild(m.shelfStart))
+        cardX = 56 + column * metrics.pitch
+        cardY = m.shelf1.translation[1] + m.pageContent.translation[1]
+        cardWidth = metrics.width
+        cardHeight = metrics.height
+    end if
     showFocusPopup(item, column)
     m.focusPopupTimer.control = "stop"
-    x = 90 + column * 116
-    if x > 896 then x = 896
-    tileTop = m.shelf1.translation[1] + m.pageContent.translation[1]
-    y = tileTop - 208
-    if y < 90 then y = tileTop + 86
-    if y < 90 then y = 90
-    if y > 386 then y = 386
+    ' The pop-up opens over the selected card, centred on it and kept on screen.
+    x = cardX + Int(cardWidth / 2) - 160
+    if x > 948 then x = 948
+    if x < 12 then x = 12
+    y = cardY + Int(cardHeight / 2) - 146
+    if y > 416 then y = 416
+    if y < 12 then y = 12
     m.focusPopup.translation = [x, y]
 
     content = CreateObject("roSGNode", "ContentNode")
@@ -1754,19 +1866,28 @@ end sub
 
 sub showHero(item as Object)
     if item = invalid then return
-    if showMusicHero(item) then return
+    if showMusicHero(item) then
+        m.heroPoster.visible = false
+        return
+    end if
     m.heroTitle.text = item.title
-    m.heroMeta.text = item.shortDescriptionLine1
-    poster = item.hdPosterUrl
-    ' Portrait art belongs in the small feature tile only. It must never be
-    ' stretched across the trailer hero while the trailer is loading.
-    m.heroPoster.visible = false
-    m.heroPoster.uri = ""
+    meta = item.shortDescriptionLine1
+    rating = posterUri(item.orionRating)
+    if rating <> "" then
+        if meta <> "" then meta = meta + "  •  "
+        meta = meta + rating
+    end if
+    description = posterUri(item.orionDescription)
+    if description <> "" and description <> item.shortDescriptionLine1 then meta = meta + Chr(10) + description
+    m.heroMeta.text = meta
+    ' Portrait art must never be stretched across the featured area.
+    backdrop = posterUri(item.orionBackdrop)
+    if m.heroPoster.uri <> backdrop then m.heroPoster.uri = backdrop
+    m.heroPoster.visible = backdrop <> ""
     m.heroTile.visible = false
     m.heroTile.uri = ""
     m.sceneBackdrop.visible = false
 end sub
-
 function shelfItem(slot as Integer, position as Dynamic) as Dynamic
     if m.shelfContent = invalid then return invalid
     if position = invalid then return invalid
@@ -1777,6 +1898,7 @@ function shelfItem(slot as Integer, position as Dynamic) as Dynamic
 end function
 
 sub setShelfContent(root as Object)
+    closeGrid()
     hideFocusPopup()
     m.cardTrailerDelay.control = "stop"
     m.shelfContent = root
@@ -1796,6 +1918,7 @@ sub renderShelfWindow()
     first = m.shelfContent.getChild(m.shelfStart)
     second = m.shelfContent.getChild(m.shelfStart + 1)
     m.shelfWindowStart = 0
+    layoutShelves(0)
     renderActiveShelfWindow()
     m.shelf1.jumpToItem = 0
     m.shelf1Label.text = ""
@@ -1813,7 +1936,7 @@ function shelfWindowContent(row as Dynamic, startIndex as Integer) as Dynamic
     if row = invalid then return invalid
     window = CreateObject("roSGNode", "ContentNode")
     window.title = row.title
-    lastIndex = startIndex + 9
+    lastIndex = startIndex + rowMetrics(row).columns
     if lastIndex >= row.getChildCount() then lastIndex = row.getChildCount() - 1
     for itemIndex = startIndex to lastIndex
         window.appendChild(row.getChild(itemIndex).clone(false))
@@ -1975,19 +2098,27 @@ function restoreGuideFocus() as Boolean
 end function
 
 sub renderNavSelection()
-    x = 240 + (m.navIndex * 120)
-    m.navSelection.translation = [x, 23]
-    m.navAccent.translation = [x, 56]
-    m.navSelection.visible = m.navActive
-    m.navAccent.visible = m.navActive
-    if m.navActive and m.navIndex >= 0 and m.navIndex < m.navEntries.Count() then
-        m.navTooltip.text = m.navEntries[m.navIndex].label
-        m.navTooltip.visible = true
-    else
-        m.navTooltip.visible = false
-    end if
+    m.navSelection.translation = [244 + (m.navIndex * 120), 23]
+    ' Solid pill while the menu has focus, faint pill for the current section.
+    uri = "pkg:/images/pill-idle.png"
+    if m.navActive then uri = "pkg:/images/pill-active.png"
+    m.navSelection.uri = uri
+    m.navSelection.visible = true
+    for index = 0 to 7
+        label = m.top.findNode("navLabel" + index.ToStr())
+        if label <> invalid then
+            label.color = "0xC9CDD5FF"
+            if index = m.navIndex then
+                label.color = "0xFFFFFFFF"
+                if m.navActive then label.color = "0x0A0C12FF"
+            end if
+        end if
+    end for
+    icon = m.top.findNode("navSearchIcon")
+    icon.blendColor = "0xFFFFFFFF"
+    if m.navActive and m.navIndex = 6 then icon.blendColor = "0x0A0C12FF"
+    m.navTooltip.visible = false
 end sub
-
 sub buildNavigationMenu()
     root = CreateObject("roSGNode", "ContentNode")
     for each entry in m.navEntries
@@ -2103,6 +2234,7 @@ sub pushCurrentLocation()
 end sub
 
 function currentLocation() as Object
+    if m.gridActive then return { view: "grid", section: m.gridSection, title: m.gridTitle, position: gridPosition(), hubType: m.gridHubType }
     if m.currentView = "home" then return { view: "home" }
     if m.currentView = "guide" then return { view: "guide" }
     if m.currentView = "episodes" then
@@ -2114,6 +2246,7 @@ end function
 
 sub goBack()
     cancelLoader()
+    closeGrid()
     stopPreview()
     m.status.visible = false
     if m.backStack.Count() = 0 then
@@ -2155,6 +2288,8 @@ sub goBack()
         end if
     else if view = "hub" then
         loadMediaHub(stringValue(destination, "mediaType"))
+    else if view = "grid" then
+        openGrid(stringValue(destination, "section"), stringValue(destination, "title"), intValue(destination, "position"), stringValue(destination, "hubType"))
     else if view = "guide" then
         loadGuide()
     else if view = "episodes" then
@@ -2252,7 +2387,7 @@ sub applySavedTheme()
     m.sidebar.color = "0x00000000"
     m.hero.color = "0x111315FF"
     m.scrollUniformBackground.color = "0x111315FF"
-    m.title.color = "0xF2F4F8FF"
+    m.title.color = "0xFFFFFFFF"
     m.status.color = "0x96A2B3FF"
     m.serverLabel.color = "0x7F8A98FF"
     m.connectionLabel.color = "0xB7C0CCFF"
@@ -2281,6 +2416,10 @@ function onKeyEvent(key as String, press as Boolean) as Boolean
             scheduleLibraryPreview()
             return true
         end if
+    end if
+    if m.gridActive and not m.video.visible then
+        handled = gridKey(key)
+        return handled
     end if
     if canRotatePreviews() and (key = "left" or key = "right" or key = "up" or key = "down") then
         heroData = m.previewHeroData
@@ -2553,16 +2692,17 @@ sub onLaunchRequest()
     if type(id) <> "roString" and type(id) <> "String" then return
     if type(media) <> "roString" and type(media) <> "String" then return
     if id = "" or Len(id) > 255 then return
-    section = ""
+    kind = ""
     media = LCase(media)
-    if media = "movie" then section = "movies"
-    if media = "episode" then section = "tvShows"
-    if media = "shortformvideo" then section = "musicVideos"
-    if section = "" then
+    if media = "movie" or media = "episode" or media = "shortformvideo" or media = "tvspecial" then kind = "video"
+    if media = "live" then kind = "live"
+    ' Orion has no series id: for series and season the contentId is the show title.
+    if media = "series" or media = "season" then kind = media
+    if kind = "" then
         if m.launchComplete then loadHome()
         return
     end if
-    m.pendingDeepLink = { id: id, section: section }
+    m.pendingDeepLink = { id: id, kind: kind }
     if m.launchComplete and m.token <> "" then resolveDeepLink()
 end sub
 
@@ -2573,8 +2713,36 @@ sub resolveDeepLink()
     if m.video.visible then closeVideo()
     clearMusicVideoAutoplay()
     m.resolvingDeepLink = true
-    ' The playback endpoint verifies the id and the authenticated user's access.
-    startVideoPlayback({ mediaId: request.id, title: "Orion" })
+    m.deepLinkShow = invalid
+    ' The server verifies the id and the authenticated user's access.
+    if request.kind = "live" then
+        m.playbackGuideIndex = -1
+        startChannelPlayback({ mediaId: request.id, title: "Live TV" })
+    else if request.kind = "series" or request.kind = "season" then
+        m.backStack = []
+        loadEpisodes(request.id)
+        m.deepLinkShow = { name: request.id, play: request.kind = "series" }
+    else
+        startVideoPlayback({ mediaId: request.id, title: "Orion" })
+    end if
+end sub
+
+' A series link plays the show's first episode. A season link stays on the
+' episode list. An unknown show goes to Home.
+sub finishDeepLinkShow(data as Object)
+    if m.deepLinkShow = invalid then return
+    request = m.deepLinkShow
+    m.deepLinkShow = invalid
+    if stringValue(data, "title") <> request.name then return
+    if data.items = invalid or data.items.Count() = 0 then
+        m.resolvingDeepLink = false
+        loadHome()
+    else if request.play then
+        first = data.items[0]
+        startVideoPlayback({ mediaId: stringValue(first, "id"), title: stringValue(first, "title") })
+    else
+        m.resolvingDeepLink = false
+    end if
 end sub
 
 sub onMemoryPressure()

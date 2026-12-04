@@ -5,13 +5,14 @@
     <field id="focusPercent" type="float" />
   </interface>
   <children>
-    <Group translation="[0,90]">
-      <Rectangle id="background" width="104" height="150" color="0x24272BFF" />
-      <Poster id="poster" width="104" height="150" loadWidth="240" loadHeight="320" loadDisplayMode="scaleToFit" />
-      <Rectangle id="menuShade" width="104" height="150" color="0x080A0EE8" visible="false" />
-      <Label id="menuTitle" translation="[7,42]" width="90" height="54" font="font:TinySystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="3" wrap="true" visible="false" />
-      <Label id="menuSubtitle" translation="[7,101]" width="90" height="32" font="font:TinySystemFont" color="0xB8C0D0FF" horizAlign="center" vertAlign="center" maxLines="2" wrap="true" visible="false" />
-    </Group>
+    <Rectangle id="background" width="128" height="192" color="0x121621FF" />
+    <Poster id="poster" width="128" height="192" loadDisplayMode="scaleToFit" />
+    <Label id="menuTitle" translation="[8,50]" width="112" height="60" font="font:SmallestBoldSystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="3" wrap="true" visible="false" />
+    <Label id="menuSubtitle" translation="[8,116]" width="112" height="36" font="font:SmallestSystemFont" color="0xB8C0D0FF" horizAlign="center" vertAlign="center" maxLines="2" wrap="true" visible="false" />
+    <Poster id="captionShade" translation="[0,77]" width="236" height="56" uri="pkg:/images/card-fade.png" loadDisplayMode="scaleToFill" visible="false" />
+    <Label id="caption" translation="[10,100]" width="216" height="20" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" maxLines="1" wrap="false" visible="false" />
+    <Rectangle id="progressTrack" translation="[10,124]" width="216" height="3" color="0xFFFFFF55" visible="false" />
+    <Rectangle id="progressFill" translation="[10,124]" width="1" height="3" color="0x5B8CFFFF" visible="false" />
   </children>
   <script type="text/brightscript" uri="pkg:/components/MediaTilePassive.brs" />
 </component>

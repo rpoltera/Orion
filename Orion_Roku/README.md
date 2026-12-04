@@ -1,4 +1,4 @@
-# Orion for Roku — 2.7.136
+# Orion for Roku — 2.7.148
 
 The native SceneGraph/BrightScript Roku app for [Orion](../README.md).
 
@@ -8,6 +8,7 @@ The native SceneGraph/BrightScript Roku app for [Orion](../README.md).
 - **Home trailers** — preview trailers play on Home unless the server's Home settings turn them off
 - **Menu** — Home, TV Shows, Movies, Music, Live TV, Music Videos, Search and Settings
 - **Movies and TV** — browse by collection, network and category, with TV episode lists
+- **Library grid** — scroll down a library page for a full-page poster grid with a # A–Z bar
 - **Music and music videos** — music playback, and music videos that play one after another
 - **Live TV** — Orion's live channels with a program guide
 - **Search** — search your Orion library
@@ -18,6 +19,7 @@ The native SceneGraph/BrightScript Roku app for [Orion](../README.md).
 ## Requirements
 
 - An Orion server that provides the Home layout (`/api/roku/catalog?home=1`). With an older server, the app reports that the server needs updating.
+- Jumping by letter in the library grid needs a server that sends letter positions. The server code in this repository does not send them yet.
 - A server address the Roku can reach, such as `http://<server-ip>:3001` on your home network
 
 ## Sideloading

@@ -5,9 +5,15 @@ sub startMusicQueue(item as Object)
     m.musicQueue = []
     m.musicIndex = -1
     seen = {}
-    if m.shelfContent <> invalid then
+    rows = []
+    if m.gridActive and m.gridItems <> invalid then
+        rows.Push(m.gridItems)
+    else if m.shelfContent <> invalid then
         for r = 0 to m.shelfContent.getChildCount() - 1
-            row = m.shelfContent.getChild(r)
+            rows.Push(m.shelfContent.getChild(r))
+        end for
+    end if
+    for each row in rows
             for n = 0 to row.getChildCount() - 1
                 track = row.getChild(n)
                 if track.orionKind = "music" and track.mediaId <> "" then
@@ -18,8 +24,7 @@ sub startMusicQueue(item as Object)
                     end if
                 end if
             end for
-        end for
-    end if
+    end for
     if m.musicIndex < 0 then
         m.musicQueue.Unshift(item)
         m.musicIndex = 0
@@ -30,6 +35,10 @@ sub startMusicQueue(item as Object)
     if m.isHub and m.currentSection = "music" then
         m.musicQueueTotal = m.hubTotal
         m.musicQueueNextPage = m.hubNextPage
+    else if m.gridActive and m.gridSection = "music" then
+        ' Grid pages hold 100 tracks, the same size the queue asks for.
+        m.musicQueueTotal = m.gridTotal - m.gridFirstPage * 100
+        m.musicQueueNextPage = m.gridLastPage + 1
     end if
     clearMusicVideoAutoplay()
     m.musicActive = true

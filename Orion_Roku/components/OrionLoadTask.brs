@@ -23,6 +23,8 @@ sub loadTask()
         loadBrowse(base)
     else if mode = "hub" then
         loadHub(base)
+    else if mode = "gridPage" then
+        loadGridPage(base)
     else if mode = "hubPage" then
         loadHubPage(base)
     else if mode = "queuePage" then
@@ -110,6 +112,21 @@ function fetchOptionalHubPage(url as String) as Dynamic
     if data.items = invalid then return invalid
     return { items: data.items, total: pageTotal(data) }
 end function
+
+sub loadGridPage(base as String)
+    section = m.top.section
+    page = m.top.page
+    data = fetchJson(withToken(base + "/api/roku/browse?section=" + urlEscape(section) + "&page=" + page.ToStr() + "&limit=100", m.top.token))
+    if data = invalid then
+        m.top.error = "Could not load " + sectionLabel(section) + "."
+        return
+    end if
+    items = data.items
+    if items = invalid then items = []
+    total = data.total
+    if total = invalid then total = items.Count()
+    m.top.payload = FormatJson({ section: section, page: page, items: items, total: total, letters: data.letters })
+end sub
 
 sub loadHubPage(base as String)
     section = m.top.section
