@@ -268,15 +268,18 @@ module.exports = function streamRoutes({ db, io, saveDB, HLS, OrionDB, getConfig
       groups.get(name).push(episode);
     }
     return [...groups.entries()].map(([showName, entries]) => {
-      const first = entries.find(entry => safeImage(entry)) || entries[0] || {};
+      // Artwork is read from disk, so only look when a card is actually sent: doing it for every show froze the
+      // server for over a minute on a cold start, and the watchdog then restarted it.
+      let picked;
+      const pick = () => picked || (picked = entries.slice(0, 6).find(entry => safeImage(entry)) || entries[0] || {});
       return {
         id: `show:${showName}`,
         title: showName,
         showName,
         subtitle: `${entries.length} episode${entries.length === 1 ? '' : 's'}`,
-        thumbnail: safeImage(first),
-        backdrop: first.backdrop || '',
-        description: safeDescription(first),
+        get thumbnail() { return safeImage(pick()); },
+        get backdrop() { return pick().backdrop || ''; },
+        get description() { return safeDescription(pick()); },
         kind: 'show',
         section: 'tvShows',
       };
