@@ -271,8 +271,37 @@ sub loadGuide(base as String)
         })
     end for
     guideDetails = currentProgrammeRecords.ToStr() + " current programmes"
-    m.top.payload = FormatJson({ mode: "guide", channels: output, total: pageTotal(channels), guideDetails: guideDetails })
+    m.top.payload = FormatJson({ mode: "guide", channels: output, total: pageTotal(channels), guideDetails: guideDetails, nowById: playingNow(base) })
 end sub
+
+' What every channel is showing right now, with its picture and description, for the panel above the guide.
+function playingNow(base as String) as Object
+    byId = {}
+    clock = CreateObject("roDateTime")
+    stamp = clock.AsSeconds()
+    url = base + "/api/sf/schedule?from=" + stamp.ToStr() + "000&to=" + (stamp + 60).ToStr() + "000"
+    schedule = fetchJson(withToken(url, m.top.token))
+    if type(schedule) <> "roArray" then return byId
+    for each entry in schedule
+        if entry.channel <> invalid and entry.programs <> invalid and entry.programs.Count() > 0 then
+            program = entry.programs[0]
+            startAt = 0
+            endAt = 0
+            if program.start <> invalid then startAt = Int(program.start / 1000)
+            if program["end"] <> invalid then endAt = Int(program["end"] / 1000)
+            byId[stringValue(entry.channel, "id")] = {
+                title: stringValue(program, "title")
+                desc: Left(stringValue(program, "desc"), 320)
+                icon: stringValue(program, "icon")
+                season: stringValue(program, "season")
+                episode: stringValue(program, "episode")
+                start: startAt
+                finish: endAt
+            }
+        end if
+    end for
+    return byId
+end function
 
 sub loadPlayback(base as String)
     if m.top.mediaId = "" then

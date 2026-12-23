@@ -87,12 +87,21 @@
     <Rectangle id="guideBackground" translation="[80,0]" width="1200" height="720" color="0x111315FF" visible="false" />
     <Label id="guideTitle" translation="[112,42]" width="740" height="45" text="LIVE TV" font="font:LargeBoldSystemFont" color="0xF2F4F8FF" visible="false" />
     <Label id="guideMeta" translation="[112,88]" width="740" height="24" font="font:SmallSystemFont" color="0xB7C0CCFF" visible="false" />
-    <Label translation="[118,138]" width="245" height="22" text="CHANNEL" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideChannelHeader" />
-    <Label translation="[384,138]" width="180" height="22" text="" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideTime0" />
-    <Label translation="[576,138]" width="180" height="22" text="" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideTime1" />
-    <Label translation="[768,138]" width="180" height="22" text="" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideTime2" />
-    <Label translation="[960,138]" width="160" height="22" text="" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideTime3" />
-    <MarkupGrid id="guideGrid" translation="[112,170]" itemComponentName="GuideRow" itemSize="[1144,54]" itemSpacing="[0,4]" numRows="9" numColumns="1" drawFocusFeedbackOnTop="true" visible="false" />
+    <Group id="guidePanel" visible="false">
+      <Poster id="guidePanelPoster" translation="[112,30]" width="168" height="250" loadWidth="336" loadHeight="500" loadDisplayMode="scaleToFit" />
+      <Label id="guidePanelChannel" translation="[304,32]" width="860" height="26" font="font:SmallBoldSystemFont" color="0xE5A00DFF" />
+      <Label id="guidePanelTitle" translation="[304,62]" width="860" height="46" font="font:LargeBoldSystemFont" color="0xF2F4F8FF" />
+      <Label id="guidePanelWhen" translation="[304,112]" width="860" height="26" font="font:SmallSystemFont" color="0xB7C0CCFF" />
+      <Rectangle translation="[304,146]" width="420" height="6" color="0x3A3F48FF" />
+      <Rectangle id="guidePanelProgress" translation="[304,146]" width="0" height="6" color="0xE5A00DFF" />
+      <Label id="guidePanelText" translation="[304,164]" width="860" height="116" font="font:SmallSystemFont" color="0xD5DBE3FF" wrap="true" maxLines="4" />
+    </Group>
+    <Label translation="[118,300]" width="245" height="22" text="CHANNEL" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideChannelHeader" />
+    <Label translation="[384,300]" width="180" height="22" text="" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideTime0" />
+    <Label translation="[576,300]" width="180" height="22" text="" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideTime1" />
+    <Label translation="[768,300]" width="180" height="22" text="" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideTime2" />
+    <Label translation="[960,300]" width="160" height="22" text="" font="font:SmallBoldSystemFont" color="0xE5A00DFF" visible="false" id="guideTime3" />
+    <MarkupGrid id="guideGrid" translation="[112,330]" itemComponentName="GuideRow" itemSize="[1144,54]" itemSpacing="[0,4]" numRows="6" numColumns="1" drawFocusFeedbackOnTop="true" visible="false" />
     <Video id="video" width="1280" height="720" visible="false" enableUI="true" />
     <Group id="musicScreen" visible="false">
       <Rectangle width="1280" height="720" color="0x0A0D18FF" />

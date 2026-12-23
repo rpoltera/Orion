@@ -83,6 +83,14 @@ sub init()
         m.top.findNode("guideTime3")
     ]
     m.guideGrid = m.top.findNode("guideGrid")
+    m.guidePanel = m.top.findNode("guidePanel")
+    m.guidePanelPoster = m.top.findNode("guidePanelPoster")
+    m.guidePanelChannel = m.top.findNode("guidePanelChannel")
+    m.guidePanelTitle = m.top.findNode("guidePanelTitle")
+    m.guidePanelWhen = m.top.findNode("guidePanelWhen")
+    m.guidePanelProgress = m.top.findNode("guidePanelProgress")
+    m.guidePanelText = m.top.findNode("guidePanelText")
+    m.guideNow = {}
     m.navGrid = m.top.findNode("navGrid")
     m.navSelection = m.top.findNode("navSelection")
     m.navAccent = m.top.findNode("navAccent")
@@ -137,6 +145,7 @@ sub init()
     m.shelf1.observeField("itemFocused", "onShelf1Focused")
     m.shelf2.observeField("itemFocused", "onShelf2Focused")
     m.guideGrid.observeField("itemSelected", "onGuideSelected")
+    m.guideGrid.observeField("itemFocused", "onGuideFocused")
     m.navGrid.observeField("itemSelected", "onNavSelected")
     m.navGrid.observeField("itemFocused", "onNavFocused")
     buildNavigationMenu()
@@ -1306,10 +1315,55 @@ sub renderGuide(data as Object)
     m.guideMeta.text = countText(data.total) + " channels • " + slots.updated
     hideNavigationMenu(false)
     setGuideVisible(true)
+    m.guideNow = {}
+    if data.nowById <> invalid then m.guideNow = data.nowById
+    showGuidePanel(0)
     m.status.text = ""
     m.status.visible = false
     m.guideGrid.setFocus(true)
 end sub
+
+sub onGuideFocused(event as Object)
+    showGuidePanel(event.getData())
+end sub
+
+' The picture, name and description of what the highlighted channel is playing right now.
+sub showGuidePanel(index as Integer)
+    if m.guideContent = invalid then return
+    row = m.guideContent.getChild(index)
+    if row = invalid then return
+    m.guidePanelChannel.text = row.title
+    m.guidePanelTitle.text = ""
+    m.guidePanelWhen.text = ""
+    m.guidePanelText.text = ""
+    m.guidePanelProgress.width = 0
+    picture = row.hdPosterUrl
+    info = m.guideNow[row.mediaId]
+    if info <> invalid then
+        m.guidePanelTitle.text = info.title
+        m.guidePanelText.text = info.desc
+        if info.icon <> "" then picture = imageUrl(info.icon)
+        line = ""
+        if info.season <> "" and info.episode <> "" then line = "Season " + info.season + ", episode " + info.episode + "   "
+        if info.start > 0 and info.finish > info.start then
+            line = line + guideClock(info.start) + " to " + guideClock(info.finish)
+            clock = CreateObject("roDateTime")
+            done = clock.AsSeconds() - info.start
+            if done < 0 then done = 0
+            if done > info.finish - info.start then done = info.finish - info.start
+            m.guidePanelProgress.width = Int(420 * done / (info.finish - info.start))
+        end if
+        m.guidePanelWhen.text = line
+    end if
+    m.guidePanelPoster.uri = picture
+end sub
+
+function guideClock(seconds as Integer) as String
+    stamp = CreateObject("roDateTime")
+    stamp.FromSeconds(seconds)
+    stamp.ToLocalTime()
+    return formatGuideTime(stamp.GetHours(), stamp.GetMinutes())
+end function
 
 function guideTimeSlots() as Object
     clock = CreateObject("roDateTime")
@@ -1348,8 +1402,9 @@ end function
 sub setGuideVisible(isVisible as Boolean)
     if isVisible then closeGrid()
     m.guideBackground.visible = isVisible
-    m.guideTitle.visible = isVisible
-    m.guideMeta.visible = isVisible
+    m.guideTitle.visible = false
+    m.guideMeta.visible = false
+    m.guidePanel.visible = isVisible
     m.guideChannelHeader.visible = isVisible
     for each header in m.guideTimeHeaders
         header.visible = isVisible
