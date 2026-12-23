@@ -1,7 +1,7 @@
 {
   "id": "com.orion.webos",
   "title": "Orion",
-  "version": "0.6.1",
+  "version": "0.6.3",
   "vendor": "Orion",
   "type": "web",
   "main": "index.html",

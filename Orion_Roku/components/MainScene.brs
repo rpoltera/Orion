@@ -2206,12 +2206,14 @@ end sub
 sub openSearchDialog()
     dialog = CreateObject("roSGNode", "StandardKeyboardDialog")
     dialog.keyboardDomain = "generic"
-    dialog.title = "Search Orion"
+    dialog.title = "Search Orion: hold the mic button and say a show"
     dialog.text = ""
     dialog.buttons = ["Search", "Cancel"]
     dialog.observeField("buttonSelected", "onSearchDialog")
     m.searchDialog = dialog
     m.top.dialog = dialog
+    ' lets the voice remote dictate into the search box
+    if dialog.textEditBox <> invalid then dialog.textEditBox.voiceEnabled = true
 end sub
 
 sub onSearchDialog(event as Object)
@@ -2587,6 +2589,9 @@ end function
 
 function imageUrl(value as String) as String
     if value = "" then return ""
+    if Instr(1, value, "https://image.tmdb.org/") = 1 then
+        return appendToken(normalizeServer(m.top.serverUrl) + "/api/poster?u=" + value.EncodeUriComponent())
+    end if
     if Left(value, 4) = "http" then return value
     if Left(value, 1) = "/" then
         result = normalizeServer(m.top.serverUrl) + value

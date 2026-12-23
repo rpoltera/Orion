@@ -298,6 +298,13 @@ function _asyncToGenerator(n) { return function () { var t = this, e = arguments
       event.preventDefault();
       search();
     });
+    // The Magic Remote mic types a whole phrase into the box at once: search right away, no button to press.
+    let typedLength = input.value.length;
+    input.addEventListener('input', function () {
+      const spoken = input.value.length - typedLength > 2;
+      typedLength = input.value.length;
+      if (spoken) search();
+    });
     if (input.value) search(current.focus);else focus('search-query');
   }
   function status(parent, initial) {
@@ -473,8 +480,12 @@ function _asyncToGenerator(n) { return function () { var t = this, e = arguments
     const image = item.backdrop || item.thumbnail || item.poster || item.logo;
     if (!image || typeof image !== 'string') return null;
     try {
+      if (/^https:\/\/image\.tmdb\.org\//.test(image)) {
+        return urlFor('/api/poster?u=' + encodeURIComponent(image), true);
+      }
       if (/^(?:[a-z]:[\\/]|\\\\|\/mnt\/|\/media\/|\/var\/)/i.test(image)) {
-        return urlFor('/api/localimage?path=' + encodeURIComponent(image), true);
+        const width = image === item.backdrop ? '' : '&w=300';
+        return urlFor('/api/localimage?path=' + encodeURIComponent(image) + width, true);
       }
       if (image.indexOf('/api/') === 0) return urlFor(image, true);
       return urlFor(image, false);
@@ -528,6 +539,8 @@ function _asyncToGenerator(n) { return function () { var t = this, e = arguments
     }) : artwork(item);
     if (source) {
       const image = element('img', item.backdrop ? '' : 'poster');
+      image.loading = 'lazy';
+      image.decoding = 'async';
       image.alt = '';
       image.loading = 'lazy';
       image.addEventListener('error', function () {
