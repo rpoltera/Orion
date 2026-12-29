@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>orion</Name>
+  <Repository>ghcr.io/rpoltera/orion:latest</Repository>
+  <Registry>https://github.com/rpoltera/Orion/pkgs/container/orion</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/rpoltera/Orion/issues</Support>
+  <Project>https://github.com/rpoltera/Orion</Project>
+  <Overview>Orion is a media server for your own movies, TV shows, music and music videos, with live TV channels built from your library. Open the web page after the install and make your account.&#xD;
+&#xD;
+Intel or AMD graphics: add a Device with the value /dev/dri. NVIDIA graphics: install the Nvidia Driver plugin and put --runtime=nvidia in Extra Parameters.</Overview>
+  <Category>MediaServer:Video MediaServer:Music</Category>
+  <WebUI>http://[IP]:[PORT:3001]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/rpoltera/Orion/main/Orion_Server/Unraid/orion.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/rpoltera/Orion/main/Source_Code/public/icon.png</Icon>
+  <ExtraParams/>
+  <Config Name="Web page port" Target="3001" Default="3001" Mode="tcp" Description="Keep 3001: the TV apps expect it." Type="Port" Display="always" Required="true" Mask="false">3001</Config>
+  <Config Name="Player port" Target="3010" Default="3010" Mode="tcp" Description="Where everybody watches in a browser. Port 3001 is for admins only." Type="Port" Display="always" Required="true" Mask="false">3010</Config>
+  <Config Name="Orion data" Target="/var/lib/orion" Default="/mnt/user/appdata/orion" Mode="rw" Description="Library, settings and saved pictures" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/orion</Config>
+  <Config Name="Media" Target="/media" Default="/mnt/user/" Mode="ro" Description="Your movies, shows and music. In Orion they appear under /media" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/</Config>
+  <Config Name="User ID" Target="PUID" Default="99" Mode="" Description="" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="Group ID" Target="PGID" Default="100" Mode="" Description="" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="Memory limit (MB)" Target="ORION_MEMORY_MB" Default="4096" Mode="" Description="The most memory the server itself may use" Type="Variable" Display="advanced" Required="false" Mask="false">4096</Config>
+  <Config Name="NVIDIA cards" Target="NVIDIA_VISIBLE_DEVICES" Default="all" Mode="" Description="Only used with --runtime=nvidia" Type="Variable" Display="advanced" Required="false" Mask="false">all</Config>
+  <Config Name="NVIDIA features" Target="NVIDIA_DRIVER_CAPABILITIES" Default="all" Mode="" Description="Only used with --runtime=nvidia" Type="Variable" Display="advanced" Required="false" Mask="false">all</Config>
+</Container>

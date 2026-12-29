@@ -1,0 +1,1068 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Orion IPTV</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#07090f; color:#fff;
+    font-family: -apple-system, Roboto, "Segoe UI", Arial, sans-serif; overflow:hidden; }
+  #splash { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:#07090f; z-index:50; transition:opacity .4s ease; }
+  #splash img { width:160px; height:160px; object-fit:contain; margin-bottom:18px; }
+  #splash .name { font-size:34px; font-weight:700; letter-spacing:2px; color:#fff; }
+  #splash .sub { margin-top:10px; font-size:15px; color:#8a93ab; letter-spacing:1px; }
+  #splash .spinner { margin-top:26px; width:28px; height:28px; border-radius:50%;
+    border:3px solid #232838; border-top-color:#5b8cff; animation:spin 0.9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* ---------- TV guide ---------- */
+  #guide-screen { position:absolute; inset:0; display:none; flex-direction:column; }
+  #guide-header { padding:18px 24px 10px; display:flex; align-items:baseline; gap:16px; flex-shrink:0; }
+  #guide-header .title { font-size:22px; font-weight:700; }
+  #guide-header .count { font-size:13px; color:#8a93ab; }
+  #guide-scroll { flex:1; overflow:auto; position:relative; }
+
+  #settings-row { display:flex; align-items:center; gap:12px; height:56px; padding:0 24px; cursor:pointer;
+    background:#121621; border:3px solid transparent; margin:0 24px 10px; border-radius:8px; }
+  #settings-row.focused { border-color:#fff; }
+  #settings-row .gear { font-size:18px; }
+  #settings-row .label { font-size:15px; font-weight:600; }
+
+  .timebar-row { display:flex; position:sticky; top:0; z-index:4; background:#07090f; height:30px; }
+  .timebar-spacer { position:sticky; left:0; width:190px; flex:0 0 190px; background:#07090f; z-index:5; }
+  .timebar-track { position:relative; flex:0 0 auto; }
+  .hour-mark { position:absolute; top:0; height:100%; font-size:12px; color:#8a93ab; padding-left:8px;
+    border-left:1px solid #1b2030; display:flex; align-items:center; }
+
+  .guide-row { display:flex; height:72px; }
+  .channel-cell { position:sticky; left:0; width:190px; flex:0 0 190px; z-index:3; background:#07090f;
+    display:flex; align-items:center; gap:10px; padding:0 14px; border-bottom:1px solid #1b2030; cursor:pointer; }
+  .channel-cell .num { font-size:11px; color:#5b8cff; font-weight:700; width:22px; flex-shrink:0; }
+  .channel-cell img { width:34px; height:34px; object-fit:contain; border-radius:4px; flex-shrink:0; }
+  .channel-cell .cname { font-size:13px; font-weight:600; color:#f2f4fa; line-height:1.2;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .channel-cell.row-focused { background:#1a2030; }
+
+  .timeline { position:relative; flex:0 0 auto; border-bottom:1px solid #1b2030; }
+  .prog-block { position:absolute; top:6px; bottom:6px; border-radius:6px; background:#121621;
+    border:2px solid transparent; padding:6px 10px; overflow:hidden; cursor:pointer; }
+  .prog-block .ptitle { font-size:13px; font-weight:600; color:#e6e9f2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .prog-block .ptime { font-size:11px; color:#8a93ab; margin-top:2px; white-space:nowrap; overflow:hidden; }
+  .prog-block.live { background:#182036; }
+  .prog-block.focused { border-color:#fff; }
+  .now-line { position:absolute; top:0; bottom:0; width:2px; background:#ff5b5b; z-index:2; pointer-events:none; }
+  #guide-empty { padding:60px 24px; font-size:16px; color:#8a93ab; }
+
+  #player-screen { position:fixed; inset:0; background:#000; display:none; z-index:30; }
+  #player-screen video { width:100%; height:100%; background:#000; }
+  #player-bar { position:absolute; left:0; top:0; right:0; padding:22px 40px; display:flex; align-items:baseline;
+    gap:14px; background:linear-gradient(180deg, rgba(0,0,0,.75), rgba(0,0,0,0)); opacity:0; transition:opacity .5s; pointer-events:none; }
+  #player-bar.show { opacity:1; }
+  #player-bar .num { font-size:20px; font-weight:700; color:#5b8cff; }
+  #player-bar .name { font-size:22px; font-weight:700; }
+  #player-error { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(5,6,10,.92); gap:16px; text-align:center; padding:0 60px; }
+  #player-error .msg { font-size:17px; color:#e6e9f2; }
+  #player-error .hint { font-size:13px; color:#8a93ab; }
+  #player-loading { position:absolute; inset:0; background:#07090f; display:none; z-index:20;
+    flex-direction:column; align-items:center; justify-content:center; }
+  #player-loading img { width:100px; height:100px; object-fit:contain; margin-bottom:14px; }
+  #player-loading .spinner { width:26px; height:26px; border-radius:50%;
+    border:3px solid #232838; border-top-color:#5b8cff; animation:spin 0.9s linear infinite; }
+
+  #setup-screen { position:fixed; inset:0; z-index:60; background:#07090f; display:none;
+    flex-direction:column; align-items:center; justify-content:center; padding:0 40px; }
+  #setup-screen .box { width:520px; max-width:100%; }
+  #setup-screen .title { font-size:22px; font-weight:700; margin-bottom:8px; text-align:center; }
+  #setup-screen .desc { font-size:14px; color:#8a93ab; text-align:center; margin-bottom:28px; }
+  #setup-screen label { font-size:13px; color:#8a93ab; display:block; margin-bottom:6px; }
+  #setup-screen input[type=text] { width:100%; padding:14px 16px; font-size:17px; border-radius:8px;
+    border:2px solid #232838; background:#121621; color:#fff; margin-bottom:18px; }
+  #setup-screen input[type=text]:focus { border-color:#5b8cff; outline:none; }
+  #setup-screen .buttons { display:flex; gap:12px; justify-content:center; }
+  #setup-screen button { font-size:15px; font-weight:600; padding:12px 22px; border-radius:8px;
+    border:2px solid #232838; background:#121621; color:#f2f4fa; cursor:pointer; }
+  #setup-screen button.focused, #setup-screen button:focus { border-color:#5b8cff; background:#1a2030; }
+  #setup-screen .status { margin-top:18px; font-size:14px; min-height:20px; text-align:center; }
+  #setup-screen .status.err { color:#ff6b6b; }
+  #setup-screen .status.ok { color:#5bd48a; }
+  /* ---------- Doorbell picture-in-picture ---------- */
+  #doorbell { position:absolute; right:32px; bottom:40px; width:32%; display:none; z-index:25; pointer-events:none;
+    background:#07090f; border:3px solid #5b8cff; border-radius:12px; overflow:hidden; box-shadow:0 8px 28px rgba(0,0,0,.6); }
+  #doorbell img { display:block; width:100%; }
+  #doorbell .what { padding:10px 14px; }
+  #doorbell .label { font-size:18px; font-weight:700; }
+  #doorbell .where { font-size:13px; color:#8a93ab; }
+</style>
+</head>
+<body>
+
+  <div id="splash">
+    <img src="logo.png" alt="" onerror="this.style.display='none'" />
+    <div class="name">ORION IPTV</div>
+    <div class="sub">Live Channels</div>
+    <div class="spinner"></div>
+  </div>
+
+  <div id="setup-screen">
+    <div class="box">
+      <div class="title">Connect to your Orion server</div>
+      <div class="desc" id="setup-desc">Enter the IP address of your Orion server (the same one your TVs use).</div>
+      <label for="setup-input">Server address</label>
+      <input type="text" id="setup-input" placeholder="192.168.1.50" autocomplete="off" autocorrect="off" />
+      <div class="buttons">
+        <button id="setup-connect">Connect</button>
+        <button id="setup-cancel" style="display:none">Cancel</button>
+      </div>
+      <div class="status" id="setup-status"></div>
+    </div>
+  </div>
+
+  <div id="guide-screen">
+    <div id="guide-header">
+      <div class="title">Orion IPTV</div>
+      <div class="count" id="channel-count"></div>
+      <div class="count" id="app-version" style="margin-left:auto"></div>
+    </div>
+    <div id="settings-row"><span class="gear">⚙️</span><span class="label">Server Settings</span></div>
+    <div id="guide-scroll">
+      <div class="timebar-row">
+        <div class="timebar-spacer"></div>
+        <div class="timebar-track" id="timebar-track"></div>
+      </div>
+      <div id="guide-rows"></div>
+      <div id="guide-empty" style="display:none">No channels are available right now.</div>
+    </div>
+  </div>
+
+  <div id="player-screen">
+    <video id="video" playsinline></video>
+    <div id="doorbell"><img id="doorbell-img" alt="" style="display:none" /><div class="what"><div class="label" id="doorbell-label"></div><div class="where" id="doorbell-where"></div></div></div>
+    <div id="player-loading">
+      <img src="logo.png" alt="" onerror="this.style.display='none'" />
+      <div class="spinner"></div>
+    </div>
+    <div id="player-bar"><span class="num" id="player-num"></span><span class="name" id="player-name"></span></div>
+    <div id="player-error">
+      <div class="msg" id="player-error-msg">This channel could not be played.</div>
+      <div class="hint">Press Back to return to the guide.</div>
+    </div>
+  </div>
+
+<script src="hls.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'orionIptvServer';
+  var HOUR_PX = 220;
+  var HOURS_VISIBLE = 8;
+
+  var channels = [];          // [{id,name,num,group,logo,url}]
+  var programsByChannel = {}; // id -> [{start:Date, stop:Date, title}]
+  var guideStart = null;      // Date, floored to the hour
+  var focusOnSettings = true; // true = the Server Settings row is focused
+  var focusRow = 0;           // index into channels
+  var focusProg = 0;          // index into that channel's visible program blocks
+  var hls = null;
+  var screenState = 'splash'; // 'splash' | 'setup' | 'guide' | 'player'
+  var barTimer = null;
+  var isFirstRun = false;
+  var setupFocus = 0; // 0 = input, 1 = connect, 2 = cancel
+
+  function qs(id) { return document.getElementById(id); }
+
+  // Stamped in by the server's build script; shown on the guide screen.
+  var APP_VERSION = '__APP_VERSION__';
+  if (APP_VERSION.indexOf('__') !== 0) qs('app-version').textContent = 'Version ' + APP_VERSION;
+
+  // ---------- Server configuration ----------
+  // The app is never hard-coded to a server address: it is entered once here,
+  // stored locally in this installed app's own storage, and can be changed
+  // again later from the Server Settings row above the guide.
+  function getServer() {
+    try { return localStorage.getItem(STORAGE_KEY) || ''; } catch (e) { return ''; }
+  }
+  function saveServer(base) {
+    try { localStorage.setItem(STORAGE_KEY, base); } catch (e) {}
+  }
+
+  function normalizeServer(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+    s = s.replace(/\/+$/, '');
+    if (!/:\d+$/.test(s.replace(/^https?:\/\//i, ''))) s += ':3001';
+    return s;
+  }
+
+  function validateServer(base, cb) {
+    var url = base + '/api/roku/users';
+    var timedOut = false;
+    var timer = setTimeout(function () { timedOut = true; cb('Could not reach that address (timed out).'); }, 7000);
+    fetch(url, { cache: 'no-store' })
+      .then(function (r) {
+        clearTimeout(timer);
+        if (timedOut) return;
+        if (!r.ok) { cb('This address did not respond like an Orion server.'); return; }
+        return r.json();
+      })
+      .then(function (data) {
+        if (timedOut || data === undefined) return;
+        if (!data || !Array.isArray(data.users)) { cb('This address is reachable, but is not an Orion server.'); return; }
+        cb(null);
+      })
+      .catch(function () {
+        clearTimeout(timer);
+        if (!timedOut) cb('Could not reach that address. Check the IP and that Orion is running.');
+      });
+  }
+
+  function showSetup(firstRun) {
+    isFirstRun = firstRun;
+    screenState = 'setup';
+    qs('setup-cancel').style.display = firstRun ? 'none' : '';
+    qs('setup-desc').textContent = firstRun
+      ? 'Enter the IP address of your Orion server (the same one your TVs use).'
+      : 'Change the Orion server this app connects to.';
+    qs('setup-input').value = getServer().replace(/^https?:\/\//i, '').replace(/:3001$/, '');
+    qs('setup-status').textContent = '';
+    qs('setup-status').className = 'status';
+    qs('setup-screen').style.display = 'flex';
+    setupFocus = 0;
+    updateSetupFocus();
+  }
+
+  function hideSetup() {
+    qs('setup-screen').style.display = 'none';
+  }
+
+  function updateSetupFocus() {
+    qs('setup-connect').classList.remove('focused');
+    qs('setup-cancel').classList.remove('focused');
+    if (setupFocus === 0) { qs('setup-input').focus(); }
+    else if (setupFocus === 1) { qs('setup-connect').classList.add('focused'); qs('setup-connect').focus(); }
+    else { qs('setup-cancel').classList.add('focused'); qs('setup-cancel').focus(); }
+  }
+
+  function attemptConnect() {
+    var base = normalizeServer(qs('setup-input').value);
+    if (!base) {
+      qs('setup-status').textContent = 'Enter a server address.';
+      qs('setup-status').className = 'status err';
+      return;
+    }
+    qs('setup-status').textContent = 'Connecting to ' + base + '...';
+    qs('setup-status').className = 'status';
+    validateServer(base, function (err) {
+      if (err) {
+        qs('setup-status').textContent = err;
+        qs('setup-status').className = 'status err';
+        return;
+      }
+      saveServer(base);
+      qs('setup-status').textContent = 'Connected.';
+      qs('setup-status').className = 'status ok';
+      setTimeout(function () {
+        hideSetup();
+        screenState = 'guide';
+        qs('guide-screen').style.display = 'flex';
+        loadChannels();
+      }, 450);
+    });
+  }
+
+  qs('setup-connect').addEventListener('click', attemptConnect);
+  qs('setup-cancel').addEventListener('click', function () {
+    if (!isFirstRun) { hideSetup(); screenState = 'guide'; updateFocusVisual(); }
+  });
+  qs('setup-input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); attemptConnect(); }
+  });
+  qs('settings-row').addEventListener('click', function () { showSetup(false); });
+
+  // ---------- M3U parsing ----------
+  function parseM3U(text) {
+    var lines = text.split(/\r?\n/);
+    var out = [];
+    var pending = null;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      if (line.indexOf('#EXTINF') === 0) {
+        var name = line.split(',').pop().trim();
+        var attrs = {};
+        var attrRe = /([a-zA-Z-]+)="([^"]*)"/g;
+        var m;
+        while ((m = attrRe.exec(line))) attrs[m[1]] = m[2];
+        pending = {
+          id: attrs['tvg-id'] || '',
+          name: attrs['tvg-name'] || name || 'Channel',
+          num: attrs['tvg-chno'] || '',
+          group: attrs['group-title'] || '',
+          logo: attrs['tvg-logo'] || ''
+        };
+      } else if (line.indexOf('#') !== 0) {
+        if (pending) { pending.url = line; out.push(pending); pending = null; }
+      }
+    }
+    out.sort(function (a, b) {
+      var an = parseFloat(a.num), bn = parseFloat(b.num);
+      if (!isNaN(an) && !isNaN(bn)) return an - bn;
+      return a.name.localeCompare(b.name);
+    });
+    return out;
+  }
+
+  // ---------- XMLTV parsing (programme guide data) ----------
+  function parseXmltvDate(s) {
+    // Format: YYYYMMDDHHmmss +ZZZZ
+    var m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\s*([+-]\d{4})?/.exec(String(s || ''));
+    if (!m) return null;
+    var iso = m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + m[6] +
+      (m[7] ? (m[7].slice(0, 3) + ':' + m[7].slice(3)) : 'Z');
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function parseXmltv(text) {
+    var map = {};
+    try {
+      var doc = new DOMParser().parseFromString(text, 'text/xml');
+      var nodes = doc.getElementsByTagName('programme');
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        var chId = n.getAttribute('channel');
+        var start = parseXmltvDate(n.getAttribute('start'));
+        var stop = parseXmltvDate(n.getAttribute('stop'));
+        if (!chId || !start || !stop) continue;
+        var titleNode = n.getElementsByTagName('title')[0];
+        var title = titleNode ? titleNode.textContent : 'Program';
+        if (!map[chId]) map[chId] = [];
+        map[chId].push({ start: start, stop: stop, title: title });
+      }
+      Object.keys(map).forEach(function (id) { map[id].sort(function (a, b) { return a.start - b.start; }); });
+    } catch (e) {}
+    return map;
+  }
+
+  var bootRetryTimer = null;
+
+  // On a fresh boot the Formuler's network/Orion server may not be reachable
+  // yet for the first few seconds. If nothing comes back, keep retrying
+  // quietly in the background instead of leaving the guide empty until the
+  // user manually opens Server Settings and hits Enter.
+  function loadChannels(isBootRetry) {
+    clearTimeout(bootRetryTimer);
+    var base = getServer();
+    var started = Date.now();
+    Promise.all([
+      fetch(base + '/sf/iptv.m3u', { cache: 'no-store' }).then(function (r) { return r.text(); }).catch(function () { return ''; }),
+      fetch(base + '/sf/xmltv.xml', { cache: 'no-store' }).then(function (r) { return r.text(); }).catch(function () { return ''; })
+    ]).then(function (results) {
+      var gotChannels = parseM3U(results[0]);
+      if (!gotChannels.length && screenState !== 'player') {
+        // Nothing came back -- the server likely isn't reachable yet. Keep
+        // retrying in the background every few seconds until it answers.
+        bootRetryTimer = setTimeout(function () { loadChannels(true); }, 4000);
+        if (!isBootRetry) {
+          logEvent('guide_unavailable');
+          var wait = Math.max(0, 700 - (Date.now() - started));
+          setTimeout(finishLoad, wait);
+        }
+        return;
+      }
+      if (!channels.length) logEvent('guide_loaded', { channels: gotChannels.length, ms: Date.now() - started });
+      channels = gotChannels;
+      programsByChannel = parseXmltv(results[1]);
+      if (isBootRetry) {
+        if (screenState === 'guide') renderGuide();
+      } else {
+        var wait2 = Math.max(0, 700 - (Date.now() - started));
+        setTimeout(finishLoad, wait2);
+      }
+    });
+  }
+
+  function finishLoad() {
+    qs('splash').style.opacity = '0';
+    setTimeout(function () { qs('splash').style.display = 'none'; }, 400);
+    guideStart = new Date();
+    guideStart.setMinutes(0, 0, 0);
+    focusOnSettings = !channels.length;
+    focusRow = 0;
+    focusProg = 0;
+    renderGuide();
+  }
+
+  // ---------- TV guide ----------
+  function hourLabel(d) {
+    var h = d.getHours();
+    var ampm = h >= 12 ? 'PM' : 'AM';
+    var h12 = h % 12; if (h12 === 0) h12 = 12;
+    return h12 + (d.getMinutes() ? ':' + String(d.getMinutes()).padStart(2, '0') : '') + ampm;
+  }
+
+  function visiblePrograms(ch) {
+    var winEnd = new Date(guideStart.getTime() + HOURS_VISIBLE * 3600000);
+    var list = (programsByChannel[ch.id] || []).filter(function (p) {
+      return p.stop > guideStart && p.start < winEnd;
+    });
+    if (!list.length) {
+      // No guide data for this channel — show one block covering the whole window
+      // so the row is still selectable and still plays the live stream.
+      list = [{ start: guideStart, stop: winEnd, title: ch.name, synthetic: true }];
+    }
+    return list;
+  }
+
+  function renderGuide() {
+    qs('channel-count').textContent = channels.length
+      ? channels.length + ' channel' + (channels.length === 1 ? '' : 's')
+      : 'No channels found — check Server Settings.';
+    qs('guide-empty').style.display = 'none';
+
+    var trackWidth = HOURS_VISIBLE * HOUR_PX;
+
+    // Time bar
+    var timebar = qs('timebar-track');
+    timebar.style.width = trackWidth + 'px';
+    timebar.innerHTML = '';
+    for (var h = 0; h <= HOURS_VISIBLE; h++) {
+      var t = new Date(guideStart.getTime() + h * 3600000);
+      var mark = document.createElement('div');
+      mark.className = 'hour-mark';
+      mark.style.left = (h * HOUR_PX) + 'px';
+      mark.textContent = hourLabel(t);
+      timebar.appendChild(mark);
+    }
+
+    var rows = qs('guide-rows');
+    rows.innerHTML = '';
+    var now = new Date();
+
+    channels.forEach(function (ch, rowIdx) {
+      var row = document.createElement('div');
+      row.className = 'guide-row';
+
+      var cell = document.createElement('div');
+      cell.className = 'channel-cell';
+      cell.setAttribute('data-row', rowIdx);
+      var cellInner = '';
+      if (ch.num) cellInner += '<div class="num">' + escapeHtml(ch.num) + '</div>';
+      if (ch.logo) cellInner += '<img src="' + escapeAttr(ch.logo) + '" onerror="this.style.display=\'none\'" />';
+      cellInner += '<div class="cname">' + escapeHtml(ch.name) + '</div>';
+      cell.innerHTML = cellInner;
+      cell.addEventListener('click', function () { playChannelByIndex(rowIdx); });
+      row.appendChild(cell);
+
+      var timeline = document.createElement('div');
+      timeline.className = 'timeline';
+      timeline.style.width = trackWidth + 'px';
+      var progs = visiblePrograms(ch);
+      progs.forEach(function (p, progIdx) {
+        var left = Math.max(0, (p.start - guideStart) / 3600000 * HOUR_PX);
+        var right = Math.min(trackWidth, (p.stop - guideStart) / 3600000 * HOUR_PX);
+        var block = document.createElement('div');
+        var isLive = p.start <= now && p.stop > now;
+        block.className = 'prog-block' + (isLive ? ' live' : '');
+        block.style.left = left + 'px';
+        block.style.width = Math.max(40, right - left) + 'px';
+        block.setAttribute('data-row', rowIdx);
+        block.setAttribute('data-prog', progIdx);
+        var timeStr = p.synthetic ? 'Live now' : (hourLabel(p.start) + ' – ' + hourLabel(p.stop));
+        block.innerHTML = '<div class="ptitle">' + escapeHtml(p.title) + '</div><div class="ptime">' + escapeHtml(timeStr) + '</div>';
+        block.addEventListener('click', function () { playChannelByIndex(rowIdx); });
+        timeline.appendChild(block);
+      });
+
+      if (now >= guideStart && now <= new Date(guideStart.getTime() + HOURS_VISIBLE * 3600000)) {
+        var line = document.createElement('div');
+        line.className = 'now-line';
+        line.style.left = ((now - guideStart) / 3600000 * HOUR_PX) + 'px';
+        timeline.appendChild(line);
+      }
+
+      row.appendChild(timeline);
+      rows.appendChild(row);
+    });
+
+    updateFocusVisual();
+  }
+
+  function rowProgramCount(rowIdx) {
+    var ch = channels[rowIdx];
+    if (!ch) return 0;
+    return visiblePrograms(ch).length;
+  }
+
+  function updateFocusVisual() {
+    var all = document.querySelectorAll('.channel-cell, .prog-block');
+    for (var i = 0; i < all.length; i++) all[i].classList.remove('row-focused', 'focused');
+    qs('settings-row').classList.remove('focused');
+
+    if (focusOnSettings) {
+      qs('settings-row').classList.add('focused');
+      qs('settings-row').scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    var cell = document.querySelector('.channel-cell[data-row="' + focusRow + '"]');
+    if (cell) { cell.classList.add('row-focused'); cell.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    var block = document.querySelector('.prog-block[data-row="' + focusRow + '"][data-prog="' + focusProg + '"]');
+    if (block) { block.classList.add('focused'); block.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  }
+
+  function moveFocus(dx, dy) {
+    if (focusOnSettings) {
+      if (dy > 0 && channels.length) { focusOnSettings = false; focusRow = 0; focusProg = 0; updateFocusVisual(); }
+      return;
+    }
+    if (dy !== 0) {
+      var nextRow = focusRow + dy;
+      if (nextRow < 0) { focusOnSettings = true; updateFocusVisual(); return; }
+      if (nextRow >= channels.length) return;
+      focusRow = nextRow;
+      focusProg = Math.min(focusProg, Math.max(0, rowProgramCount(focusRow) - 1));
+      updateFocusVisual();
+      return;
+    }
+    if (dx !== 0) {
+      var count = rowProgramCount(focusRow);
+      var next = focusProg + dx;
+      if (next < 0 || next >= count) return;
+      focusProg = next;
+      updateFocusVisual();
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  function escapeAttr(s) { return String(s).replace(/"/g, '&quot;'); }
+
+  // ---------- Player screen ----------
+  function playFocused() {
+    if (focusOnSettings) { showSetup(false); return; }
+    playChannelByIndex(focusRow);
+  }
+
+  // Playback never gives up on its own: any error or freeze reconnects the
+  // channel until it plays again or the viewer presses Back.
+  var CUSHION_SECONDS = 15;     // video kept ahead of the screen to ride out hiccups
+  var START_TIMEOUT_MS = 20000; // first picture must arrive within this
+  var FREEZE_TIMEOUT_MS = 8000; // picture standing still this long means reconnect
+  var playingChannel = null;
+  var playToken = 0;            // stale timers from an earlier channel are ignored
+  var failures = 0;             // reconnects since the picture last moved
+  var mediaRecoveries = 0;
+  var retryTimer = null;
+  var lastTime = -1;
+  var lastMoveAt = 0;
+  var hasStarted = false;
+  var playedWithHls = false;
+  var startedAt = 0;            // when the current connection attempt began
+  var lastFrames = -1;
+  var framesAt = 0;
+
+  // ---------- Playback log ----------
+  // Events are kept on the box and sent to the log receiver on the Orion
+  // server about once a minute (sooner after a problem). A few lines of text,
+  // sent in the background, so it does not compete with the video. Anything
+  // the server did not accept stays here and is sent again later.
+  var LOG_KEY = 'orionIptvLog';
+  var LOG_SEQ_KEY = 'orionIptvLogSeq';
+  var LOG_PORT = 3003;
+  var LOG_MAX = 3000;
+  var LOG_SEND_MS = 60000;
+  var logSending = false;
+  var logSoonTimer = null;
+  var session = null; // the channel being watched: when it began and what went wrong
+
+  function readLog() { try { return JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch (e) { return []; } }
+  function writeLog(a) { try { localStorage.setItem(LOG_KEY, JSON.stringify(a)); } catch (e) {} }
+
+  function logEvent(event, extra) {
+    try {
+      var seq = Number(localStorage.getItem(LOG_SEQ_KEY) || 0) + 1;
+      localStorage.setItem(LOG_SEQ_KEY, String(seq));
+      var entry = { n: seq, t: new Date().toISOString(), v: APP_VERSION, e: event };
+      if (playingChannel) { entry.ch = playingChannel.num; entry.name = playingChannel.name; }
+      for (var k in (extra || {})) entry[k] = extra[k];
+      var a = readLog();
+      a.push(entry);
+      if (a.length > LOG_MAX) a.splice(0, a.length - LOG_MAX);
+      writeLog(a);
+    } catch (e) {}
+  }
+
+  function sendLog() {
+    var server = getServer();
+    if (!server || logSending) return;
+    var batch = readLog().slice(0, 300);
+    if (!batch.length) return;
+    var last = batch[batch.length - 1].n;
+    logSending = true;
+    var x = new XMLHttpRequest();
+    x.open('POST', server.replace(/:\d+$/, '') + ':' + LOG_PORT + '/boxlog');
+    x.setRequestHeader('Content-Type', 'text/plain');
+    x.timeout = 15000;
+    x.onloadend = function () {
+      logSending = false;
+      if (x.status === 200) writeLog(readLog().filter(function (e) { return e.n > last; }));
+    };
+    x.send(JSON.stringify(batch));
+  }
+
+  function sendLogSoon() {
+    clearTimeout(logSoonTimer);
+    logSoonTimer = setTimeout(sendLog, 5000);
+  }
+
+  // ---------- Doorbell picture-in-picture ----------
+  // Only while something is playing: ask the server every 2 seconds whether
+  // the doorbell saw something, and show a still picture that refreshes about
+  // once a second. The video keeps playing unless this TV was set to pause;
+  // then it pauses while the picture is up. OK or a channel change resumes.
+  var bell = null;           // the alert being shown
+  var bellAsking = false;
+  var bellLoading = 0;       // when the picture now loading was asked for
+  var bellPaused = false;    // the show is paused because of the doorbell
+  var bellPausedFor = '';    // alert that has had its one pause
+  var bellPausedAt = 0;
+  var MAX_BEHIND_SECONDS = 40;
+
+  function bellBase() { return getServer().replace(/:\d+$/, '') + ':' + LOG_PORT + '/doorbell'; }
+
+  function pauseForBell(id) {
+    var v = qs('video');
+    if (bellPausedFor === id || !hasStarted || v.paused) return;
+    bellPausedFor = id;
+    bellPaused = true;
+    bellPausedAt = Date.now();
+    v.pause();
+    logEvent('doorbell_pause');
+  }
+
+  function resumeAfterBell() {
+    if (!bellPaused) return;
+    bellPaused = false;
+    lastMoveAt = framesAt = Date.now();
+    if (screenState !== 'player') return;
+    var v = qs('video');
+    var held = Math.round((Date.now() - bellPausedAt) / 1000);
+    // The server keeps only about half a minute of a channel. A short pause
+    // carries on where it stopped; further behind than that, catch up to live.
+    if (hls && hls.latency > MAX_BEHIND_SECONDS && hls.liveSyncPosition) {
+      v.currentTime = hls.liveSyncPosition;
+      logEvent('doorbell_resume', { seconds: held, caught_up: true });
+    } else if (!hls && held > 20) {
+      startStream();
+      logEvent('doorbell_resume', { seconds: held, caught_up: true });
+    } else {
+      logEvent('doorbell_resume', { seconds: held });
+    }
+    v.play().catch(function () {});
+  }
+
+  function hideBell() {
+    if (!bell) return;
+    bell = null;
+    resumeAfterBell();
+    qs('doorbell').style.display = 'none';
+    qs('doorbell-img').style.display = 'none';
+    qs('doorbell-img').removeAttribute('src');
+  }
+
+  function askBell() {
+    if (screenState !== 'player' || document.hidden || !getServer()) { hideBell(); return; }
+    if (bell && Date.now() > bell.until) hideBell();
+    if (bellAsking) return;
+    bellAsking = true;
+    var x = new XMLHttpRequest();
+    x.open('GET', bellBase() + '/state?r=' + Date.now());
+    x.timeout = 4000;
+    x.onloadend = function () {
+      bellAsking = false;
+      var a = null;
+      try { if (x.status === 200) a = JSON.parse(x.responseText).alert; } catch (e) {}
+      if (x.status !== 200) return;
+      if (!a || screenState !== 'player') { hideBell(); return; }
+      if (!bell || bell.id !== a.id) {
+        hideBell();
+        logEvent('doorbell', { kind: a.kind });
+      }
+      bell = { id: a.id, until: Date.now() + a.left * 1000 };
+      qs('doorbell-label').textContent = a.label;
+      qs('doorbell-where').textContent = a.name || '';
+      qs('doorbell').style.display = 'block';
+      if (a.pause) pauseForBell(a.id); else resumeAfterBell();
+    };
+    x.send();
+  }
+
+  function refreshBell() {
+    if (!bell) return;
+    if (screenState !== 'player' || Date.now() > bell.until) { hideBell(); return; }
+    if (bellLoading && Date.now() - bellLoading < 5000) return;
+    var id = bell.id;
+    var next = new Image();
+    bellLoading = Date.now();
+    next.onload = function () {
+      bellLoading = 0;
+      if (!bell || bell.id !== id) return;
+      qs('doorbell-img').src = next.src;
+      qs('doorbell-img').style.display = 'block';
+    };
+    next.onerror = function () { bellLoading = 0; };
+    next.src = bellBase() + '/snapshot?id=' + id + '&r=' + Date.now();
+  }
+
+  setInterval(askBell, 2000);
+  setInterval(refreshBell, 1000);
+
+  function bufferAhead() {
+    var v = qs('video');
+    for (var i = 0; i < v.buffered.length; i++) {
+      if (v.currentTime >= v.buffered.start(i) - 0.5 && v.currentTime <= v.buffered.end(i)) return +(v.buffered.end(i) - v.currentTime).toFixed(1);
+    }
+    return 0;
+  }
+
+  function frameCounts() {
+    var v = qs('video');
+    return v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+  }
+
+  function endSession() {
+    if (!session) return;
+    var q = frameCounts();
+    logEvent('stop', {
+      seconds: Math.round((Date.now() - session.at) / 1000),
+      stalls: session.stalls,
+      reconnects: session.reconnects,
+      dropped: q ? q.droppedVideoFrames : -1
+    });
+    session = null;
+  }
+
+  function playChannelByIndex(rowIdx) {
+    var ch = channels[rowIdx];
+    if (!ch || !ch.url) return;
+    focusOnSettings = false;
+    focusRow = rowIdx;
+    updateFocusVisual();
+
+    screenState = 'player';
+    qs('player-screen').style.display = 'block';
+    qs('player-num').textContent = ch.num || '';
+    qs('player-name').textContent = ch.name;
+    showBar();
+
+    endSession();
+    playingChannel = ch;
+    failures = 0;
+    playedWithHls = false;
+    session = { at: Date.now(), stalls: 0, reconnects: 0, stallAt: 0 };
+    logEvent('play');
+    startStream();
+  }
+
+  function startStream() {
+    var ch = playingChannel;
+    if (!ch || screenState !== 'player') return;
+    var video = qs('video');
+    stopPlayback();
+    bellPaused = false;      // a new stream plays; the same alert does not pause it again
+    var token = playToken;
+    mediaRecoveries = 0;
+    hasStarted = false;
+    lastTime = -1;
+    lastMoveAt = Date.now();
+    startedAt = Date.now();
+    lastFrames = -1;
+    qs('player-error').style.display = 'none';
+    qs('player-loading').style.display = 'flex';
+
+    // hls.js is preferred because it lets us hold a real cushion. The box's
+    // built-in player is only tried (every third attempt) for a channel that
+    // has not managed to play through hls.js.
+    var canHlsJs = window.Hls && window.Hls.isSupported();
+    var canNative = !!video.canPlayType('application/vnd.apple.mpegurl');
+    if (canHlsJs && !(canNative && !playedWithHls && failures % 3 === 2)) {
+      var retry = {
+        maxTimeToFirstByteMs: 10000,
+        maxLoadTimeMs: 20000,
+        timeoutRetry: { maxNumRetry: 3, retryDelayMs: 0, maxRetryDelayMs: 0 },
+        errorRetry: { maxNumRetry: 20, retryDelayMs: 1000, maxRetryDelayMs: 2000 }
+      };
+      hls = new window.Hls({
+        enableWorker: true,
+        liveSyncDuration: CUSHION_SECONDS,
+        liveMaxLatencyDuration: 45,
+        maxBufferLength: 40,
+        maxMaxBufferLength: 60,
+        backBufferLength: 30,
+        manifestLoadPolicy: { default: retry },
+        playlistLoadPolicy: { default: retry },
+        fragLoadPolicy: { default: retry }
+      });
+      hls.on(window.Hls.Events.ERROR, function (event, data) {
+        if (token !== playToken || !data || !data.fatal) return;
+        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
+          mediaRecoveries++;
+          logEvent('media_recover', { detail: data.details });
+          hls.recoverMediaError();
+          return;
+        }
+        // A network failure while video is still in reserve: keep playing it
+        // and ask again. The freeze watchdog rebuilds if the reserve runs out.
+        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && hasStarted) {
+          var current = hls;
+          logEvent('network_retry', { detail: data.details, ahead: bufferAhead() });
+          setTimeout(function () { if (token === playToken && hls === current) current.startLoad(); }, 1500);
+          return;
+        }
+        reconnect(token, data.details);
+      });
+      hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+        video.play().catch(function () {});
+      });
+      hls.loadSource(ch.url);
+      hls.attachMedia(video);
+    } else {
+      video.src = ch.url;
+      video.play().catch(function () {});
+    }
+  }
+
+  function reconnect(token, why) {
+    if (token !== playToken || retryTimer || screenState !== 'player') return;
+    reconnects++;
+    if (session) session.reconnects++;
+    logEvent('reconnect', { why: why, attempt: failures + 1, ahead: bufferAhead() });
+    sendLogSoon();
+    report('reconnect');
+    failures++;
+    qs('player-loading').style.display = 'flex';
+    if (failures >= 4) showPlayerError('Reconnecting…');
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      startStream();
+    }, failures < 4 ? 1000 : 5000);
+  }
+
+  function showPlayerError(msg) {
+    qs('player-loading').style.display = 'none';
+    qs('player-error-msg').textContent = msg;
+    qs('player-error').style.display = 'flex';
+  }
+
+  // Hide the Orion loading overlay only once real video frames are flowing,
+  // instead of on a timer — this is what used to leave the browser's bare
+  // "no video yet" play-icon visible during a channel change.
+  qs('video').addEventListener('playing', function () {
+    qs('player-loading').style.display = 'none';
+    qs('player-error').style.display = 'none';
+  });
+  // The built-in player reports failures here; hls.js reports its own above.
+  qs('video').addEventListener('error', function () {
+    var v = qs('video');
+    if (!hls && v.getAttribute('src')) reconnect(playToken, 'player_error_' + (v.error ? v.error.code : '?'));
+  });
+  qs('video').addEventListener('ended', function () { reconnect(playToken, 'stream_ended'); });
+  qs('video').addEventListener('playing', function () {
+    if (session && session.stallAt) {
+      logEvent('stall_end', { ms: Date.now() - session.stallAt, ahead: bufferAhead() });
+      session.stallAt = 0;
+      sendLogSoon();
+    }
+  });
+
+  // Health report to the Orion server: every 30 s while watching, so a
+  // complaint about buffering can be checked against what the box saw.
+  var stalls = 0;
+  var reconnects = 0;
+  qs('video').addEventListener('waiting', function () {
+    if (!hasStarted) return;
+    stalls++;
+    if (session && !session.stallAt) { session.stalls++; session.stallAt = Date.now(); logEvent('stall', { ahead: bufferAhead() }); }
+    report('stall');
+  });
+  function report(why) {
+    if (!playingChannel) return;
+    var v = qs('video'), ahead = 0;
+    for (var i = 0; i < v.buffered.length; i++) {
+      if (v.currentTime >= v.buffered.start(i) - 0.5 && v.currentTime <= v.buffered.end(i)) ahead = v.buffered.end(i) - v.currentTime;
+    }
+    var q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+    new Image().src = getServer() + '/iptv-app/logo.png?r=' + why + '&ch=' + encodeURIComponent(playingChannel.num) +
+      '&ahead=' + ahead.toFixed(1) + '&t=' + v.currentTime.toFixed(0) + '&stalls=' + stalls + '&reconnects=' + reconnects +
+      '&dropped=' + (q ? q.droppedVideoFrames + '/' + q.totalVideoFrames : '-') + '&player=' + (hls ? 'hls' : 'native') + '&v=' + APP_VERSION + '&n=' + Date.now();
+  }
+  setInterval(function () { if (screenState === 'player') report('tick'); }, 30000);
+
+  // A status line every 5 minutes while watching.
+  setInterval(function () {
+    if (screenState !== 'player' || !session) return;
+    var q = frameCounts();
+    logEvent('status', { ahead: bufferAhead(), dropped: q ? q.droppedVideoFrames : -1, frames: q ? q.totalVideoFrames : -1, player: hls ? 'hls' : 'native' });
+  }, 300000);
+
+  // Freeze watchdog.
+  setInterval(function () {
+    if (screenState !== 'player' || retryTimer || document.hidden || bellPaused) { lastMoveAt = Date.now(); framesAt = Date.now(); return; }
+    var video = qs('video');
+    var now = Date.now();
+    var t = video.currentTime;
+    if (t !== lastTime) {
+      // Only a small forward step is real playback; the first jump to the
+      // live position is not.
+      if (lastTime > 0 && t > lastTime && t - lastTime < 3) {
+        if (!hasStarted) logEvent('picture', { ms: now - startedAt, player: hls ? 'hls' : 'native' });
+        hasStarted = true;
+        failures = 0;
+        if (hls) playedWithHls = true;
+      }
+      lastTime = t;
+      lastMoveAt = now;
+      // Note (only) a picture that stands still while the clock keeps going.
+      var q = frameCounts();
+      if (q) {
+        if (q.totalVideoFrames !== lastFrames) { lastFrames = q.totalVideoFrames; framesAt = now; }
+        else if (hasStarted && framesAt && now - framesAt > 15000) { logEvent('picture_stuck', { frames: lastFrames }); sendLogSoon(); framesAt = 0; }
+      }
+      return;
+    }
+    if (video.paused && video.readyState >= 2) video.play().catch(function () {});
+    if (now - lastMoveAt > (hasStarted ? FREEZE_TIMEOUT_MS : START_TIMEOUT_MS)) reconnect(playToken, hasStarted ? 'froze' : 'no_picture');
+  }, 1000);
+
+  function showBar() {
+    qs('player-bar').classList.add('show');
+    clearTimeout(barTimer);
+    barTimer = setTimeout(function () { qs('player-bar').classList.remove('show'); }, 3500);
+  }
+
+  function stopPlayback() {
+    var video = qs('video');
+    playToken++;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    try { video.pause(); } catch (e) {}
+    if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+    video.removeAttribute('src');
+    try { video.load(); } catch (e) {}
+  }
+
+  function closePlayer() {
+    endSession();
+    stopPlayback();
+    playingChannel = null;
+    sendLogSoon();
+    qs('player-loading').style.display = 'none';
+    qs('player-screen').style.display = 'none';
+    screenState = 'guide';
+    updateFocusVisual();
+  }
+
+  // Channel up/down while already watching — no need to back out to the guide.
+  function channelStep(dir) {
+    if (!channels.length) return;
+    var next = focusRow + dir;
+    if (next < 0) next = channels.length - 1;
+    if (next >= channels.length) next = 0;
+    playChannelByIndex(next);
+  }
+
+  // ---------- Input ----------
+  document.addEventListener('keydown', function (e) {
+    var key = e.key;
+    if (screenState === 'player') {
+      if (key === 'Escape' || key === 'Backspace' || key === 'GoBack' || key === 'Back' || key === 'ArrowLeft') {
+        e.preventDefault(); closePlayer();
+      } else if (key === 'ArrowUp' || key === 'ChannelUp' || key === 'PageUp') {
+        e.preventDefault(); channelStep(-1);
+      } else if (key === 'ArrowDown' || key === 'ChannelDown' || key === 'PageDown') {
+        e.preventDefault(); channelStep(1);
+      } else if (key === 'Enter' || key === ' ' || key === 'MediaPlayPause' || key === 'MediaPlay') {
+        resumeAfterBell();
+        showBar();
+      }
+      return;
+    }
+    if (screenState === 'setup') {
+      if (key === 'Escape' || key === 'GoBack' || key === 'Back') {
+        if (!isFirstRun) { e.preventDefault(); hideSetup(); screenState = 'guide'; updateFocusVisual(); }
+        return;
+      }
+      if (document.activeElement === qs('setup-input')) return; // let the field/IME handle its own keys
+      if (key === 'ArrowDown' || key === 'ArrowRight') {
+        e.preventDefault();
+        var max = isFirstRun ? 1 : 2;
+        setupFocus = Math.min(max, setupFocus + 1);
+        updateSetupFocus();
+      } else if (key === 'ArrowUp' || key === 'ArrowLeft') {
+        e.preventDefault();
+        setupFocus = Math.max(0, setupFocus - 1);
+        updateSetupFocus();
+      } else if (key === 'Enter') {
+        e.preventDefault();
+        if (setupFocus === 0) { setupFocus = 1; updateSetupFocus(); }
+        else if (setupFocus === 1) attemptConnect();
+        else if (!isFirstRun) { hideSetup(); screenState = 'guide'; updateFocusVisual(); }
+      }
+      return;
+    }
+    switch (key) {
+      case 'ArrowUp': e.preventDefault(); moveFocus(0, -1); break;
+      case 'ArrowDown': e.preventDefault(); moveFocus(0, 1); break;
+      case 'ArrowLeft': e.preventDefault(); moveFocus(-1, 0); break;
+      case 'ArrowRight': e.preventDefault(); moveFocus(1, 0); break;
+      case 'Enter': e.preventDefault(); playFocused(); break;
+    }
+  });
+
+  // Exposed for the native Android shell's back-button handling.
+  window.OrionIptvBack = function () {
+    if (screenState === 'player') { closePlayer(); return 'handled'; }
+    return 'exit';
+  };
+
+  // Keep the "now" line and live-program highlight current, and move the guide
+  // window forward when the app has been left running into a new hour.
+  setInterval(function () {
+    if (screenState !== 'guide' || !guideStart) return;
+    var hour = new Date();
+    hour.setMinutes(0, 0, 0);
+    if (hour.getTime() !== guideStart.getTime()) { guideStart = hour; focusProg = 0; }
+    renderGuide();
+  }, 60000);
+
+  // Refresh channels and listings so a box left on for days stays current.
+  setInterval(function () { if (screenState === 'guide' && channels.length) loadChannels(true); }, 3 * 3600000);
+
+  // ---------- Boot ----------
+  window.addEventListener('error', function (e) { logEvent('script_error', { detail: String(e.message).slice(0, 200), line: e.lineno }); });
+  window.addEventListener('offline', function () { logEvent('offline'); });
+  window.addEventListener('online', function () { logEvent('online'); sendLogSoon(); });
+  document.addEventListener('visibilitychange', function () { logEvent(document.hidden ? 'app_hidden' : 'app_shown'); });
+  logEvent('app_start', { device: navigator.userAgent.slice(0, 160) });
+  setInterval(sendLog, LOG_SEND_MS);
+  sendLogSoon();
+
+  if (getServer()) {
+    screenState = 'guide';
+    qs('guide-screen').style.display = 'flex';
+    loadChannels();
+  } else {
+    qs('splash').style.display = 'none';
+    showSetup(true);
+  }
+})();
+</script>
+</body>
+</html>

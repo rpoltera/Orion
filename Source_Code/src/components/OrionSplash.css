@@ -1,0 +1,17 @@
+.orion-splash { position: fixed; inset: 0; z-index: 20000; overflow: hidden; background: #07090f; color: #fff;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 14vh;
+  transition: opacity .5s ease; }
+.orion-splash.is-leaving { opacity: 0; pointer-events: none; }
+.orion-splash__art, .orion-splash__veil { position: absolute; inset: 0; }
+.orion-splash__art { background-position: center; background-size: cover; filter: saturate(.85) brightness(.6);
+  animation: orion-splash-zoom 8s ease-out forwards; }
+.orion-splash__veil { background: radial-gradient(ellipse at 50% 42%, transparent 0, rgba(7,9,15,.4) 45%, rgba(7,9,15,.94) 100%); }
+.orion-splash__name { position: relative; font-size: clamp(34px, 5vw, 62px); font-weight: 200; letter-spacing: .42em; padding-left: .42em; }
+.orion-splash__bar { position: relative; width: min(320px, 70vw); height: 4px; margin-top: 28px; border-radius: 2px;
+  background: rgba(255,255,255,.14); overflow: hidden; }
+.orion-splash__bar i { position: absolute; top: 0; bottom: 0; width: 45%; border-radius: 2px;
+  background: linear-gradient(90deg, #5b8cff, #9b5cff); animation: orion-splash-slide 1.4s ease-in-out infinite; }
+.orion-splash__status { position: relative; margin-top: 16px; font-size: 14px; color: #9aa3b8; }
+@keyframes orion-splash-zoom { from { transform: scale(1); } to { transform: scale(1.08); } }
+@keyframes orion-splash-slide { from { left: -45%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .orion-splash__art, .orion-splash__bar i { animation: none; } }

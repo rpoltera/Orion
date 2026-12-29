@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A poster in a row of the TV and Movies pages, with rounded corners. -->
+<component name="ShelfTile" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="showContent" />
+    <field id="selected" type="boolean" onChange="showSelection" />
+    <!-- The colour behind the tile: the corners are painted in it. -->
+    <field id="pageColor" type="color" onChange="showPageColor" />
+  </interface>
+  <children>
+    <Rectangle id="back" width="156" height="234" color="0x1B2233FF" />
+    <Label id="name" translation="[10,60]" width="136" height="114" font="font:SmallBoldSystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="4" wrap="true" />
+    <Poster id="poster" width="156" height="234" loadWidth="234" loadHeight="351" loadDisplayMode="scaleToZoom" />
+    <Group id="labelGroup" visible="false">
+      <Poster translation="[0,178]" width="156" height="56" uri="pkg:/images/card-fade.png" loadDisplayMode="scaleToFill" />
+      <Label id="cardLabel" translation="[6,204]" width="144" height="24" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" maxLines="1" />
+    </Group>
+    <Rectangle id="progressBack" translation="[10,222]" width="136" height="4" color="0x000000B0" visible="false" />
+    <Rectangle id="progressBar" translation="[10,222]" width="0" height="4" visible="false" />
+    <Poster id="corners" width="156" height="234" uri="pkg:/images/corner-mask.9.png" />
+    <Poster id="glow" translation="[-14,-14]" width="184" height="262" uri="pkg:/images/tile-glow.9.png" visible="false" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/OrionStyle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ShelfTile.brs" />
+</component>

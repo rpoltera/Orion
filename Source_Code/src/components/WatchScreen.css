@@ -1,0 +1,8 @@
+.watch-screen { position: fixed; inset: 0; z-index: 100001; display: flex; align-items: center; justify-content: center; padding: 6vmin; box-sizing: border-box; container-type: inline-size; color: #fff; text-align: center; background: #0a1030 center / cover no-repeat; }
+.watch-screen::before { content: ''; position: absolute; inset: 0; background: rgba(4, 6, 20, .38); }
+.watch-screen-words { position: relative; max-width: 78%; text-shadow: 0 2px 14px rgba(0, 0, 0, .6); }
+.watch-screen h2 { margin: 0; font-size: 40px; font-size: clamp(18px, 5.4cqi, 76px); font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
+.watch-screen p { margin: .8em 0 0; font-size: 22px; font-size: clamp(11px, 2.7cqi, 36px); line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+.watch-screen small { display: block; margin-top: 1.6em; font-size: 16px; font-size: clamp(10px, 1.8cqi, 24px); opacity: .85; }
+.watch-screen .btn { margin-top: 34px; min-width: 140px; justify-content: center; text-shadow: none; }
+.watch-screen.is-small { position: relative; inset: auto; z-index: auto; width: 100%; max-width: 480px; aspect-ratio: 16 / 9; padding: 12px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }

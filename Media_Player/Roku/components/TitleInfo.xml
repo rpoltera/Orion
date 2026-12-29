@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The words about one title: logo or name, facts, story and people. Laid out from the bottom up, so whatever is
+     missing leaves no hole. Place it by its bottom left corner. -->
+<component name="TitleInfo" extends="Group">
+  <interface>
+    <!-- heading, subheading, logo, facts, left, rating, score, description, people: all text -->
+    <field id="info" type="assocarray" onChange="showInfo" />
+    <field id="large" type="boolean" onChange="showSize" />
+  </interface>
+  <children>
+    <LayoutGroup id="stack" layoutDirection="vert" vertAlignment="bottom" itemSpacings="[10]" />
+    <Group id="parts" visible="false">
+      <Poster id="logo" width="10" height="72" loadDisplayMode="scaleToFit" />
+      <Label id="heading" width="560" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" wrap="true" maxLines="2" />
+      <Label id="subheading" width="560" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+      <LayoutGroup id="factsLine" layoutDirection="horiz" vertAlignment="center" itemSpacings="[14]" />
+      <Label id="facts" font="font:SmallestBoldSystemFont" color="0xE9EDF5FF" />
+      <Group id="leftPill">
+        <Poster id="leftBack" height="24" uri="pkg:/images/round.9.png" blendColor="0x0A1020D9" />
+        <Label id="left" translation="[10,0]" height="24" vertAlign="center" font="font:SmallestBoldSystemFont" />
+      </Group>
+      <Group id="ratingBox">
+        <Poster id="ratingBack" height="24" uri="pkg:/images/round.9.png" blendColor="0x00000090" />
+        <Label id="rating" translation="[8,0]" height="24" vertAlign="center" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" />
+      </Group>
+      <Group id="scoreBox">
+        <Poster id="scoreBack" height="24" uri="pkg:/images/round.9.png" blendColor="0x01B4E4FF" />
+        <Label id="scoreName" translation="[8,0]" height="24" vertAlign="center" text="TMDB" font="font:SmallestBoldSystemFont" color="0x0B253FFF" />
+        <Label id="score" height="24" vertAlign="center" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" />
+      </Group>
+      <Label id="story" width="520" font="font:SmallestSystemFont" color="0xF1F4FAFF" wrap="true" maxLines="2" />
+      <Label id="people" width="520" font="font:SmallestSystemFont" color="0xC9D3E6FF" maxLines="1" />
+    </Group>
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/OrionStyle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/TitleInfo.brs" />
+</component>

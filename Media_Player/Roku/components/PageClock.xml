@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The time, top right, the way this TV shows it. -->
+<component name="PageClock" extends="Label">
+  <children><Timer id="tick" duration="10" repeat="true" /></children>
+  <script type="text/brightscript" uri="pkg:/components/PageClock.brs" />
+</component>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Recommended, Browse, Collections ... along the top of the TV Shows and Movies pages. -->
+<component name="TabBar" extends="Group">
+  <interface>
+    <field id="labels" type="stringarray" onChange="showLabels" />
+    <!-- { open: the tab being shown, focus: the tab under the remote, or -1 } -->
+    <field id="state" type="assocarray" alwaysNotify="true" onChange="showState" />
+  </interface>
+  <children>
+    <Poster id="wordmark" translation="[0,0]" width="86" height="40" uri="pkg:/images/orion-wordmark.png" loadDisplayMode="scaleToFit" />
+    <Rectangle id="line" height="3" />
+    <Poster id="mark" height="32" uri="pkg:/images/round.9.png" visible="false" />
+    <Group id="names" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/OrionStyle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/TabBar.brs" />
+</component>

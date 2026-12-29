@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.npm/
+
+# Build output
+dist/
+build/
+build.broken.*/
+server.prev-*/
+
+# Secrets — NEVER commit
+.env
+.env.*
+!.env.example
+
+# Backup files (from in-place patches)
+*.bak
+*.bak.*
+*.broken.*
+*.old
+NUL
+
+# Editor / IDE
+.claude/
+**/.claude/
+.vscode/
+.idea/
+
+# Logs
+*.log
+__pycache__/
+*.py[cod]
+
+# backups from patch scripts
+*.bak
+*.bak.*
+*.broken.*
+*.removed.*
+*.pre-*
+server.prev-*
+build.broken.*
+
+# runtime
+auth-tokens.json
+node_modules/
+.claude/

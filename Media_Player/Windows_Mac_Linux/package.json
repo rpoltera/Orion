@@ -1,0 +1,31 @@
+{
+  "name": "orion-desktop",
+  "productName": "Orion",
+  "version": "1.2.0",
+  "description": "Watch your Orion on a Windows, Mac or Linux computer",
+  "author": "Raymond Poltera <rpoltera@users.noreply.github.com>",
+  "homepage": "https://github.com/rpoltera/Orion",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/find-server.test.js test/downloads.test.js",
+    "package": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.orion.desktop",
+    "files": ["*.js", "setup.html", "offline.html", "logo.png", "package.json"],
+    "artifactName": "orion-${version}-${os}-${arch}.${ext}",
+    "compression": "maximum",
+    "electronLanguages": ["en", "en-US"],
+    "dmg": { "format": "UDBZ" },
+    "win": { "target": ["nsis"] },
+    "nsis": { "oneClick": true, "perMachine": false },
+    "mac": { "target": ["dmg"], "category": "public.app-category.video", "extendInfo": { "NSCameraUsageDescription": "Watch together shows your camera to the others in your party.", "NSLocalNetworkUsageDescription": "Orion plays from the server in your home." } },
+    "linux": { "target": ["AppImage"], "category": "AudioVideo" }
+  }
+}

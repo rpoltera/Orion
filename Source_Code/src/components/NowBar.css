@@ -1,0 +1,2 @@
+.orion-now-bar { align-self: center; width: 220px; height: 4px; border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / 25%); }
+.orion-now-bar > div { height: 100%; border-radius: 3px; background: #fff; transition: width .6s ease; }

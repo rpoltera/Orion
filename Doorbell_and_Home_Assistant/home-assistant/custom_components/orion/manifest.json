@@ -1,0 +1,12 @@
+{
+  "domain": "orion",
+  "name": "Orion",
+  "version": "1.0.0",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["camera"],
+  "documentation": "https://github.com/rpoltera/Orion",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "requirements": []
+}

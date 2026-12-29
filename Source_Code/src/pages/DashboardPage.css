@@ -1,0 +1,10 @@
+.dashboard section { padding: 0 clamp(12px, 4vw, 48px) 32px; }
+.dashboard h2 { margin: 0 0 12px; font-size: 18px; }
+.dashboard-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.dashboard-tools button { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-content: start; padding: 16px; font: inherit; text-align: left; color: var(--text-primary); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); cursor: pointer; }
+.dashboard-tools button:hover, .dashboard-tools button:focus-visible { border-color: var(--accent); }
+.dashboard-tools svg { color: var(--accent); }
+.dashboard-tools b { font-size: 14px; }
+.dashboard-tools span, .dashboard-tools em { grid-column: 2; font-size: 12px; }
+.dashboard-tools span { color: var(--text-muted); }
+.dashboard-tools em { font-style: normal; font-weight: 600; color: var(--accent); }

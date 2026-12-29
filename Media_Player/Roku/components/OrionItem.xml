@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- One title, channel or card in a row. Declaring the fields here once is much
+     quicker for the TV than adding them to every one of hundreds of items. -->
+<component name="OrionItem" extends="ContentNode">
+  <interface>
+    <field id="orionKind" type="string" />
+    <field id="mediaId" type="string" />
+    <field id="showName" type="string" />
+    <field id="season" type="string" />
+    <field id="cardLabel" type="string" />
+    <field id="userName" type="string" />
+    <field id="section" type="string" />
+    <field id="page" type="integer" />
+    <field id="accentColor" type="string" />
+    <field id="backgroundColor" type="string" />
+    <field id="cardColor" type="string" />
+    <field id="textColor" type="string" />
+    <field id="mutedColor" type="string" />
+    <field id="orionDescription" type="string" />
+    <field id="orionBackdrop" type="string" />
+    <field id="orionRating" type="string" />
+    <field id="orionProgress" type="integer" />
+    <field id="orionWide" type="boolean" />
+    <field id="musicAlbum" type="string" />
+    <!-- The words beside the picture on the TV and Movies pages. -->
+    <field id="heading" type="string" />
+    <field id="subheading" type="string" />
+    <field id="facts" type="string" />
+    <field id="timeLeft" type="string" />
+    <field id="people" type="string" />
+    <field id="logo" type="string" />
+    <field id="artColor" type="string" />
+  </interface>
+</component>

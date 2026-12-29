@@ -1,0 +1,21 @@
+# Orion Media Server. Paste into Apps > Discover Apps > Install via YAML
+services:
+  orion:
+    image: ghcr.io/rpoltera/orion:latest
+    container_name: orion
+    restart: unless-stopped
+    ports:
+      - "3001:3001"      # the server, for admins; TVs and apps
+      - "3010:3010"      # the player, for everybody who watches
+    environment:
+      TZ: Etc/UTC          # your time zone, e.g. America/New_York
+      PUID: 568            # the "apps" user of TrueNAS
+      PGID: 568
+    volumes:
+      - /mnt/tank/orion:/var/lib/orion     # your dataset for Orion
+      - /mnt/tank/media:/media:ro         # your media dataset
+    # Intel or AMD graphics:
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # NVIDIA graphics (needs the NVIDIA Container Toolkit):
+    # gpus: all

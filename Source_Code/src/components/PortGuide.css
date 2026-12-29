@@ -1,0 +1,18 @@
+.port-guide { padding: 16px 18px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); margin-bottom: 14px; }
+.outside .port-guide label { margin: 10px 0 6px; }
+.port-guide select { width: 100%; max-width: 320px; padding: 9px 12px; font: inherit; font-size: 13px; color: var(--text-primary, white); background: var(--bg-tertiary, #14161f); border: 1px solid var(--border, rgba(255,255,255,.18)); border-radius: 8px; }
+.port-guide option { color: white; background: #14161f; }
+.port-guide ol { margin: 16px 0 12px; padding-left: 20px; }
+.port-guide li { margin-bottom: 14px; color: var(--text-secondary, #a8acb3); overflow-wrap: anywhere; }
+.port-guide li strong { color: var(--text-primary, white); }
+.port-guide a { color: #60a5fa; }
+.port-guide-path { color: var(--text-primary, white); font-weight: 600; }
+.port-guide-path::after { content: '.'; }
+.port-guide-vain { padding: 10px 12px; border-radius: 8px; border: 1px solid #fbbf24; color: #fde68a; margin: 0 0 12px; }
+.port-guide dl { margin: 10px 0 0; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; overflow: hidden; }
+.port-guide dl > div { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; justify-content: space-between; padding: 9px 12px; background: rgba(0,0,0,.22); }
+.port-guide dl > div + div { border-top: 1px solid rgba(255,255,255,.1); }
+.port-guide dt small { display: block; font-size: 12px; color: var(--text-muted, #8b919e); }
+.port-guide dd { margin: 0; font-weight: 700; color: var(--text-primary, white); user-select: all; }
+.port-guide code { display: block; margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.35); color: var(--text-primary, white); font-size: 12px; user-select: all; overflow-wrap: anywhere; }
+.port-guide li .btn { margin-top: 10px; }

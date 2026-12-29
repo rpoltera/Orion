@@ -1,0 +1,103 @@
+.orion-card-trailer,
+.orion-idle-trailer {
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  overflow: hidden;
+}
+
+.orion-card-trailer {
+  position: fixed;
+  z-index: 90;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  cursor: pointer;
+  box-shadow: 0 16px 42px rgb(0 0 0 / 55%);
+}
+
+.orion-idle-trailer {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: center;
+  width: min(100%, 860px);
+  margin-block: 16px 24px;
+}
+
+.orion-trailer-video {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0b0e14;
+}
+
+.orion-trailer-video video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.orion-trailer-video button,
+.orion-trailer-loading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.orion-trailer-loading {
+  color: #fff;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.orion-trailer-copy {
+  padding: 13px 16px 16px;
+  display: grid;
+  gap: 5px;
+}
+
+.orion-trailer-copy strong,
+.orion-trailer-title {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.orion-trailer-title {
+  justify-self: start;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orion-trailer-title:hover {
+  text-decoration: underline;
+}
+
+.orion-trailer-copy span,
+.orion-trailer-copy p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.orion-trailer-copy p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* In the banner of a library the video fills the picture's place. */
+.orion-banner .orion-trailer-video { position: absolute; inset: 0; aspect-ratio: auto; background: transparent; }
+.orion-banner .orion-trailer-video button { left: auto; right: 24px; top: 40%; transform: none; }
+
+@media (max-width: 650px) {
+  .orion-idle-trailer { grid-template-columns: 1fr; }
+}

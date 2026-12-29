@@ -1,0 +1,10 @@
+*
+!Source_Code/package.json
+!Source_Code/package-lock.json
+!Source_Code/public
+!Source_Code/src
+!Source_Code/server
+!Orion_Server/Docker/build_files/entrypoint.sh
+**/*.bak*
+**/*.log
+**/.env*

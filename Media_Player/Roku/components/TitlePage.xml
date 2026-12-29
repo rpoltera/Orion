@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The page of a movie or an episode. It only draws; MoviePage.brs decides. -->
+<component name="TitlePage" extends="Group">
+  <interface>
+    <!-- For TitleInfo. -->
+    <field id="info" type="assocarray" onChange="showInfo" />
+    <field id="art" type="string" onChange="showArt" />
+    <field id="artColor" type="string" onChange="paint" />
+    <!-- Text: picture, sound, subtitles -->
+    <field id="badges" type="stringarray" onChange="showBadges" />
+    <!-- [{ label, icon, on }]; the first is the wide one -->
+    <field id="buttons" type="array" onChange="showButtons" />
+    <!-- [{ name, role, image }] -->
+    <field id="people" type="array" onChange="showPeople" />
+    <!-- { button, person }: the place under the remote; -1 for none -->
+    <field id="place" type="assocarray" alwaysNotify="true" onChange="showPlace" />
+  </interface>
+  <children>
+    <Rectangle id="page" width="1280" height="720" />
+    <Poster id="art" translation="[440,0]" width="840" height="472" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" />
+    <Poster id="artFade" translation="[440,0]" width="840" height="472" uri="pkg:/images/art-fade.png" loadDisplayMode="scaleToFill" />
+    <Poster width="1280" height="120" uri="pkg:/images/top-shade.png" loadDisplayMode="scaleToFill" />
+    <PageClock />
+    <TitleInfo id="info" translation="[72,402]" large="true" />
+    <Group id="buttonRow" translation="[72,418]" />
+    <Label id="buttonName" translation="[72,466]" height="24" vertAlign="center" font="font:SmallestSystemFont" color="0xE9EDF5FF" />
+    <LayoutGroup id="badgeRow" translation="[1236,440]" layoutDirection="horiz" horizAlignment="right" vertAlignment="center" itemSpacings="[14]" />
+    <Label id="castName" translation="[72,496]" width="600" height="28" vertAlign="center" text="Cast &amp; Crew" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" visible="false" />
+    <Group id="cast" translation="[72,536]" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/OrionStyle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/TitlePage.brs" />
+</component>

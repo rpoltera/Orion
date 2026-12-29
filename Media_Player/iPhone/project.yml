@@ -1,0 +1,44 @@
+# Makes Orion.xcodeproj:  xcodegen
+name: Orion
+options:
+  bundleIdPrefix: com.orion
+  deploymentTarget: { iOS: "16.4" }
+settings:
+  base:
+    MARKETING_VERSION: 1.1.0
+    CURRENT_PROJECT_VERSION: 2
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Orion:
+    type: application
+    platform: iOS
+    sources: [Orion]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orion.mobile
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Orion/Info.plist
+      properties:
+        CFBundleDisplayName: Orion
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: { UIColorName: Night }
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSCameraUsageDescription: Watch together shows your camera to the others in your party.
+        NSLocalNetworkUsageDescription: Orion plays from the server in your home.
+        # Orion at home has a plain http address.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoadsInWebContent: true, NSAllowsLocalNetworking: true, NSAllowsArbitraryLoads: true }
+  OrionTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [OrionTests]
+    dependencies: [{ target: Orion }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
+schemes:
+  Orion:
+    build: { targets: { Orion: all, OrionTests: [test] } }
+    test: { targets: [OrionTests] }

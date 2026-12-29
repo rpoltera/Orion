@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The banner every page has: words at the left on the picture's own colour, the picture or a video at the upper right,
+     fading into the page. It only draws; whoever shows it decides what. -->
+<component name="TitleBanner" extends="Group">
+  <interface>
+    <!-- A title: its words at once, its picture and colour a moment later. While the highlight runs on, neither. -->
+    <field id="item" type="node" alwaysNotify="true" onChange="showItem" />
+    <!-- Or the parts by themselves. words: see TitleInfo -->
+    <field id="words" type="assocarray" onChange="showWords" />
+    <!-- { picture, color } -->
+    <field id="art" type="assocarray" onChange="showArt" />
+    <!-- What to play where the picture is; "" ends it. -->
+    <field id="videoUrl" type="string" alwaysNotify="true" onChange="showVideo" />
+    <!-- "playing", then "finished" or "error" once it stops by itself. -->
+    <field id="videoState" type="string" alwaysNotify="true" />
+    <!-- The page around it takes this colour. -->
+    <field id="pageColor" type="string" />
+    <field id="failedPicture" type="string" alwaysNotify="true" />
+    <!-- The height of the picture, and of the painted page behind it. -->
+    <field id="pictureHeight" type="integer" value="450" onChange="arrange" />
+    <field id="pageHeight" type="integer" value="720" onChange="arrange" />
+    <field id="wordsPlace" type="vector2d" onChange="arrange" />
+  </interface>
+  <children>
+    <Rectangle id="page" width="1280" height="720" color="0x17233FFF" />
+    <Video id="trailer" visible="false" enableUI="false" />
+    <Poster id="art" loadWidth="960" loadHeight="540" loadDisplayMode="scaleToZoom" />
+    <Poster id="artFade" uri="pkg:/images/art-fade.png" loadDisplayMode="scaleToFill" />
+    <Poster width="1280" height="120" uri="pkg:/images/top-shade.png" loadDisplayMode="scaleToFill" />
+    <TitleInfo id="info" />
+    <Timer id="artDelay" duration="0.25" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/PreviewContent.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Recording.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Settle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/TitleBanner.brs" />
+</component>

@@ -1,0 +1,39 @@
+# Installs the server on a Mac of GitHub, watches a film, updates it and removes it again.
+name: Mac server
+on:
+  push:
+    branches: [main]
+    paths: ['Source_Code/**', 'Orion_Server/Mac/**', '.github/test-orion.sh', '.github/check-server.mjs', '.github/workflows/mac-server.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: mac-server
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: macos-15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Install it
+        run: |
+          mkdir -p steps && git archive --prefix=Orion/ -o "$RUNNER_TEMP/orion.tar.gz" HEAD
+          echo "ORION_SOURCE=file://$RUNNER_TEMP/orion.tar.gz" >> "$GITHUB_ENV"
+          ORION_SOURCE="file://$RUNNER_TEMP/orion.tar.gz" bash Orion_Server/Mac/install.sh 2>&1 | tee steps/install.txt
+      - name: Watch a film
+        run: |
+          { ORION_RUNS=1 bash .github/test-orion.sh "$HOME/Films" && node .github/check-server.mjs; } 2>&1 | tee steps/watch.txt
+      - name: Update it
+        run: |
+          { bash Orion_Server/Mac/install.sh && node .github/check-server.mjs; } 2>&1 | tee steps/update.txt
+      - name: Remove it
+        run: |
+          bash Orion_Server/Mac/install.sh remove; sleep 3
+          ! curl -fs http://127.0.0.1:3001/api/health
+          test -f "$HOME/Library/Application Support/Orion/orion.db"
+      - name: Keep the logs
+        if: always()
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: bash .github/keep-test.sh mac-server ${{ job.status }} steps "$HOME/Library/Logs/Orion"

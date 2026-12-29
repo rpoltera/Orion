@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The full-page live guide. It is laid out like the Orion IPTV box app
+     (orion-tv/index.html), which draws on a 960x540 page: every size here is
+     that page's size times 4/3. -->
+<component name="LiveGuide" extends="Group">
+  <interface>
+    <field id="guide" type="assocarray" onChange="showGuide" />
+    <field id="server" type="string" />
+    <field id="token" type="string" />
+    <field id="chosen" type="integer" alwaysNotify="true" />
+    <!-- The channel to go to: the one that was on when the viewer comes back. -->
+    <field id="channel" type="string" alwaysNotify="true" onChange="onChannel" />
+    <field id="settingsChosen" type="boolean" alwaysNotify="true" />
+    <field id="stale" type="boolean" alwaysNotify="true" />
+    <!-- Little memory left: no live picture in the banner. -->
+    <field id="quiet" type="boolean" onChange="followChannel" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x07090FFF" />
+    <TitleBanner id="banner" pictureHeight="306" pageHeight="306" />
+    <!-- The show that is on, as on every page: its cover at the left, then the words. -->
+    <Poster id="heroCover" translation="[53,22]" width="175" height="262" loadWidth="263" loadHeight="393" loadDisplayMode="scaleToFit" />
+    <Group id="heroText">
+      <Label id="heroTitle" wrap="true" maxLines="2" color="0xFFFFFFFF" />
+      <Label id="heroLive" text="● LIVE" color="0xFF6B6BFF" />
+      <Label id="heroWhen" width="440" maxLines="1" color="0xE9EDF5FF" />
+      <Group id="heroProgress">
+        <Rectangle width="427" height="5" color="0xFFFFFF33" />
+        <Rectangle id="heroProgressBar" width="0" height="5" color="0xFFFFFFFF" />
+      </Group>
+      <Label id="heroDescription" wrap="true" lineSpacing="3" color="0xF1F4FAFF" />
+    </Group>
+    <Rectangle translation="[0,306]" width="1280" height="1" color="0x1B2030FF" />
+    <Group id="gear" translation="[1195,19]">
+      <Poster width="53" height="53" uri="pkg:/images/guide-disc.png" blendColor="0x07090FFF" opacity="0.6" />
+      <Poster translation="[13,13]" width="27" height="27" uri="pkg:/images/guide-gear.png" blendColor="0xC6CDE0FF" />
+      <Poster id="gearRing" width="53" height="53" uri="pkg:/images/guide-disc-ring.png" visible="false" />
+    </Group>
+    <Label id="heading" translation="[32,329]" text="Orion IPTV" color="0xFFFFFFFF" />
+    <Label id="count" translation="[205,342]" width="400" color="0x8A93ABFF" />
+    <Label id="version" translation="[948,342]" width="300" horizAlign="right" color="0x8A93ABFF" />
+    <Group id="hours" translation="[253,379]" clippingRect="[0,0,1027,40]" />
+    <Group id="blocks" translation="[253,419]" clippingRect="[0,0,1027,301]" />
+    <Group id="marks" translation="[253,419]" clippingRect="[0,0,1027,301]">
+      <Rectangle id="nowLine" width="3" height="301" color="0xFF5B5BFF" />
+      <Poster id="ring" uri="pkg:/images/guide-ring.9.png" height="80" />
+    </Group>
+    <Group id="cells" translation="[0,419]" clippingRect="[0,0,1280,301]" />
+    <Label id="empty" translation="[0,500]" width="1280" horizAlign="center" color="0x8A93ABFF" />
+    <Timer id="heroDelay" duration="0.4" />
+    <Timer id="tuneDelay" duration="1.5" />
+    <Timer id="minute" duration="20" repeat="true" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/Settle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/GuideShows.brs" />
+  <script type="text/brightscript" uri="pkg:/components/LiveGuide.brs" />
+  <script type="text/brightscript" uri="pkg:/components/GuidePicture.brs" />
+</component>

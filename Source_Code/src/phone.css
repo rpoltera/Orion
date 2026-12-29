@@ -1,0 +1,68 @@
+/* Orion on a phone: the pages use the whole width, the main ones are in a bar at the bottom,
+   and the side menu slides over the page from its More button. */
+.phone-bar { display: none; }
+
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {      /* upright, and on its side; PhoneBar.jsx has the same */
+  :root { --phone-bar: calc(58px + env(safe-area-inset-bottom)); --library-gutter: 16px; }
+
+  .app-layout > .main-content { margin-left: 0; padding: 0 env(safe-area-inset-right) var(--phone-bar) env(safe-area-inset-left); }
+  .app-layout .titlebar { left: 0; }
+
+  .phone-bar { position: fixed; z-index: 310; right: 0; bottom: 0; left: 0; display: flex; height: var(--phone-bar); padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid rgb(255 255 255 / 10%); background: rgb(5 7 12 / 96%); }
+  .phone-bar button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; border: 0;
+    background: transparent; color: var(--text-secondary, #aab2c6); font: inherit; font-size: 11px; }
+  .phone-bar button[aria-current] { color: var(--accent); }
+
+  .app-layout > .sidebar, .app-layout > .sidebar.is-open { bottom: var(--phone-bar); width: 100%; transform: translateX(-100%); visibility: hidden;
+    transition: transform .2s ease, visibility .2s; background: rgb(5 7 12 / 98%); padding-top: env(safe-area-inset-top); }
+  .app-layout > .sidebar.is-open { transform: none; visibility: visible; box-shadow: none; }
+  .sidebar-toggle { display: none; }
+  .sidebar .sidebar-item { padding-block: 13px; font-size: 16px; }
+
+  .page.orion-banner-page, .home-page { padding-top: 0; }
+  .home-search { top: calc(12px + env(safe-area-inset-top)); right: 16px; left: 16px; width: auto; font-size: 16px; }
+  .search-input, input, select, textarea { font-size: 16px; }                    /* a smaller one makes an iPhone zoom in */
+
+  .cards-scroll, .section-header, .filter-bar, .media-grid, .channel-grid, .streaming-grid, .page-header, .settings-page,
+  .browse-grid, .browse-head { padding-right: 16px; padding-left: 16px; }
+  .cards-scroll { scroll-padding-inline: 16px; }
+  .section-title { font-size: 17px; }
+
+  .orion-banner { --banner-gutter: 16px; padding-block: calc(16px + env(safe-area-inset-top)) 20px; }
+  .orion-banner__cover { height: 150px; }
+  .orion-banner__actions { gap: 8px; }
+  .orion-banner__actions .btn { padding: 9px 16px; font-size: 14px; }
+  .orion-library-head__tabs { width: 100%; gap: 22px; scrollbar-width: none; }
+  .orion-library-head__tabs::-webkit-scrollbar { display: none; }
+
+  .alpha-nav, .title-arrow, .app-layout .sidebar-bottom { display: none !important; }
+  .sidebar .sidebar-logo img { width: 130px !important; }
+
+  .page-header { padding-top: calc(20px + env(safe-area-inset-top)); }
+  .settings-layout { flex-direction: column; padding: 0 16px 32px !important; }
+  .settings-layout__menu { width: auto !important; margin: 0 0 20px !important; padding-bottom: 8px; border-right: 0 !important; border-bottom: 1px solid var(--border); }
+
+  /* The guide: the banner scrolls away with the page, the times scroll sideways. */
+  .guide-root { height: auto; min-height: 100%; }
+  .guide-root .orion-banner__cover { height: 120px; }
+  .guide-num { display: none; }
+  .guide-chcell { padding: 0 8px; }
+  .guide-logo { max-width: 94px; }
+  .guide-chplay { display: none; }
+
+  /* The player. A phone has its own volume buttons. */
+  .player-buttons { flex-wrap: wrap; justify-content: center; }
+  .player-buttons input[type="range"], .music-player input[type="range"][max="1"] { display: none; }
+  .music-player { flex-direction: column; }
+  .music-player > div:nth-of-type(1) { width: 100% !important; height: 46%; }
+  .music-player > div:nth-of-type(2) { padding: 24px 24px 200px !important; }
+  .music-player > div:nth-of-type(3) { padding: 24px 20px calc(20px + env(safe-area-inset-bottom)) !important; }
+}
+
+/* A finger needs more than the five pixels of the seek bar. */
+@media (pointer: coarse) { .player-seek::after { content: ''; position: absolute; inset: -16px 0; } }
+
+/* Clear of a phone's notch and its home bar, which only the phone apps let the pages use. */
+.player-header { padding: calc(20px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) 20px calc(24px + env(safe-area-inset-left)); }
+.player-overlay > div:last-child { padding-right: calc(8px + env(safe-area-inset-right)) !important; padding-left: calc(8px + env(safe-area-inset-left)) !important; }

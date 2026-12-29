@@ -1,0 +1,27 @@
+.outside { max-width: 680px; font-size: 14px; line-height: 1.5; text-align: left; }
+.outside h2 { font-size: 18px; margin: 0 0 14px; }
+.outside h3 { font-size: 15px; margin: 0 0 6px; }
+.outside-answer { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; border-radius: 12px; border: 1px solid var(--outside); background: rgba(255,255,255,.04); }
+.outside-answer > span { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 700; color: #04130c; background: var(--outside); }
+.outside-answer strong { font-size: 15px; }
+.outside-answer p { margin: 4px 0 0; color: var(--text-secondary, #a8acb3); overflow-wrap: anywhere; }
+.outside.is-checking .outside-answer > span { animation: outside-wait 1s ease-in-out infinite alternate; }
+@keyframes outside-wait { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .outside.is-checking .outside-answer > span { animation: none; } }
+.outside-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.outside-trouble { padding: 16px 18px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); margin-bottom: 14px; }
+.outside-trouble p { margin: 0 0 12px; color: var(--text-secondary, #a8acb3); overflow-wrap: anywhere; }
+.outside-trouble ol { margin: 0 0 16px; padding-left: 20px; }
+.outside-trouble li { margin-bottom: 7px; overflow-wrap: anywhere; }
+.outside-checks { list-style: none; margin: 0; padding: 12px 0 0; border-top: 1px solid rgba(255,255,255,.1); font-size: 13px; }
+.outside-checks li { display: flex; gap: 10px; margin-bottom: 6px; }
+.outside-checks b { flex: none; width: 16px; text-align: center; }
+.outside-checks small { font-size: 12px; color: var(--text-muted, #8b919e); overflow-wrap: anywhere; }
+.outside label { display: block; font-size: 13px; font-weight: 600; margin: 18px 0 6px; }
+.outside form { display: flex; flex-wrap: wrap; gap: 10px; }
+.outside input { flex: 1; min-width: 220px; padding: 9px 12px; font: inherit; font-size: 13px; color: var(--text-primary, white); background: var(--bg-tertiary, rgba(255,255,255,.05)); border: 1px solid var(--border, rgba(255,255,255,.18)); border-radius: 8px; }
+.outside-note { font-size: 12px; color: var(--text-muted, #8b919e); margin: 8px 0 0; }
+.outside-failure { color: #f87171; font-weight: 600; }
+.outside-trouble ul:not(.outside-checks) { margin: 0 0 16px; padding-left: 20px; }
+.outside-trouble a { color: #60a5fa; }
+.outside-command { display: block; margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: rgba(0,0,0,.35); font-size: 12px; user-select: all; overflow-wrap: anywhere; }

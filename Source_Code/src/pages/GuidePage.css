@@ -1,0 +1,144 @@
+/* Orion TV Guide — Roku-style live guide: hero banner (series art + blurb + live video behind)
+   over a multi-hour EPG time grid (channel number + logo, programs laid out by time). Dark. */
+.guide-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #07090d;
+  color: #e8ecf2;
+}
+
+/* ── What is on now: the shared banner, with the channel above the title ── */
+.guide-root .orion-banner { flex: 0 0 auto; min-height: clamp(300px, 31vw, 52vh); margin-bottom: 0; }
+
+/* ── EPG TIME GRID ──────────────────────────────────────── */
+.guide-grid-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;              /* both axes: time scrolls right, channels scroll down */
+  background: #07090d;
+}
+.guide-grid-inner { position: relative; }      /* width set inline = CHAN_COL + gridW */
+.guide-empty { padding: 28px; color: #8793a5; font-size: 14px; position: sticky; left: 0; }
+
+/* ruler header — sticky to the top of the scroll area */
+.guide-ruler-row {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  background: #0b0e14;
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+.guide-corner {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8793a5;
+  background: #0b0e14;
+  border-right: 1px solid rgba(255,255,255,0.08);
+}
+.guide-nowtime { color: var(--accent, #7fb0ff); }
+.guide-ruler { position: relative; flex: 0 0 auto; }
+.guide-slot {
+  position: absolute;
+  top: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9aa6b8;
+  border-left: 1px solid rgba(255,255,255,0.07);
+  transform: translateX(-1px);
+}
+
+/* channel row */
+.guide-chrow {
+  display: flex;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.guide-chrow.focused { background: rgba(91,155,255,0.07); }
+
+.guide-chcell {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 12px;
+  background: #0a0d12;
+  border-right: 1px solid rgba(255,255,255,0.08);
+  cursor: pointer;
+}
+.guide-chrow.focused .guide-chcell { background: #0e1626; }
+.guide-num { flex: 0 0 auto; width: 30px; text-align: center; font-size: 15px; font-weight: 700; color: #9fb0c8; }
+.guide-logo { height: 54px; max-width: 124px; object-fit: contain; border-radius: 4px; }
+.guide-logo-txt {
+  font-size: 13px; font-weight: 700; color: #dbe3ef;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto;
+}
+.guide-chplay {
+  margin-left: auto; flex: 0 0 auto;
+  width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%; background: rgba(255,255,255,0.08); color: #e8ecf2;
+  cursor: pointer; opacity: 0; transition: opacity 0.12s ease, background 0.12s ease;
+}
+.guide-chrow:hover .guide-chplay { opacity: 1; }
+.guide-chplay:hover { background: var(--accent, #5b9bff); color: #fff; }
+
+/* program lane + blocks */
+.guide-lane { position: relative; flex: 0 0 auto; }
+.guide-prog {
+  position: absolute;
+  top: 5px; bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  overflow: hidden;
+  background: #151b25;
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.guide-prog:hover { background: #1c2533; border-color: rgba(255,255,255,0.18); }
+.guide-prog.live {
+  background: linear-gradient(90deg, rgba(91,155,255,0.28), rgba(91,155,255,0.12));
+  border-color: rgba(91,155,255,0.55);
+}
+/* What is on right now, by its cover. */
+.guide-prog-cover { flex: 0 0 auto; height: calc(100% - 6px); max-width: 72px; margin-left: -6px; object-fit: contain; border-radius: 4px; }
+.guide-prog-words { min-width: 0; }
+.guide-root .orion-banner { gap: 0; }
+.guide-root .orion-banner__cover { height: clamp(140px, 27vh, 300px); }
+.guide-prog-title {
+  font-size: 13px; font-weight: 600; color: #eef2f8;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.guide-prog-sub {
+  font-size: 11px; color: #94a0b2; margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* current-time line spanning all rows */
+.guide-nowline {
+  position: absolute;
+  top: 34px;             /* below the ruler */
+  bottom: 0;
+  width: 2px;
+  background: var(--accent, #5b9bff);
+  box-shadow: 0 0 8px rgba(91,155,255,0.8);
+  z-index: 3;
+  pointer-events: none;
+}

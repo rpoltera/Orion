@@ -1,0 +1,25 @@
+/* The guide of the IPTV channels: one row for each channel, the time from left to right. */
+.iptv-guide { margin: 0 48px 48px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-secondary); }
+.iptv-guide-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 48px 12px; }
+.iptv-guide-bar > span { font-size: 13px; color: var(--text-muted); }
+.iptv-guide-row { display: grid; grid-template-columns: 220px 1fr; border-top: 1px solid var(--border); }
+.iptv-guide-row:first-child { border-top: 0; }
+.iptv-guide-channel { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 12px; border: 0; background: none; color: var(--text-primary); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.iptv-guide-channel img { width: 36px; height: 36px; object-fit: contain; flex-shrink: 0; }
+.iptv-guide-channel span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.iptv-guide-time { position: relative; height: 58px; overflow: hidden; }
+.iptv-guide-times { height: 30px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.iptv-guide-times span { position: absolute; top: 7px; padding-left: 8px; border-left: 1px solid var(--border); white-space: nowrap; }
+.iptv-guide-show { position: absolute; top: 3px; bottom: 3px; overflow: hidden; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-tertiary); color: var(--text-primary); text-align: left; cursor: pointer; }
+.iptv-guide-show.now { background: rgba(var(--accent-rgb), 0.18); border-color: rgba(var(--accent-rgb), 0.5); }
+.iptv-guide-show:hover, .iptv-guide-show:focus-visible, .iptv-guide-channel:hover, .iptv-guide-channel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.iptv-guide-show b, .iptv-guide-show small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iptv-guide-show b { font-size: 13px; font-weight: 600; }
+.iptv-guide-show small { font-size: 11px; color: var(--text-muted); }
+.iptv-guide-none { padding: 20px 12px; font-size: 12px; color: var(--text-muted); }
+@media (max-width: 700px) {
+  .iptv-guide, .iptv-guide-bar { margin-left: 12px; margin-right: 12px; }
+  .iptv-guide-row { grid-template-columns: 104px 1fr; }
+  .iptv-guide-channel { padding: 8px; font-size: 12px; }
+  .iptv-guide-channel img { display: none; }
+}

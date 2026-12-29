@@ -1,0 +1,77 @@
+/* Orion modern layout: slim menu, large featured artwork, rounded cards. */
+
+/* Slim menu that opens with its Menu button. */
+.app-layout > .sidebar { position: absolute; left: 0; top: 0; bottom: 0; width: 84px; min-width: 0; overflow: hidden;
+  transition: width .18s ease, box-shadow .18s ease; z-index: 300; background: rgba(5, 7, 12, .94); }
+.app-layout > .sidebar.is-open { width: 248px; box-shadow: 18px 0 50px rgba(0,0,0,.6); }
+.sidebar-toggle { margin: 10px 10px 0; padding: 7px 0; border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: transparent;
+  color: var(--text-secondary, #aab2c6); font: inherit; font-size: 11px; cursor: pointer; flex-shrink: 0; }
+.sidebar-toggle:hover { background: rgba(255,255,255,.1); color: #fff; }
+.app-layout > .main-content { margin-left: 84px; }
+.app-layout .titlebar { left: 84px; }
+
+.sidebar:not(.is-open) .sidebar-logo { padding: 12px 8px !important; }
+.sidebar:not(.is-open) .sidebar-section { height: 1px; margin: 6px 14px 4px !important; padding: 0; overflow: hidden;
+  background: rgba(255,255,255,.1); color: transparent; }
+.sidebar:not(.is-open) .sidebar-section * { visibility: hidden; }
+.sidebar:not(.is-open) .sidebar-nav { padding: 0 6px; scrollbar-width: none; }
+.sidebar:not(.is-open) .sidebar-nav::-webkit-scrollbar { display: none; }
+.sidebar:not(.is-open) .sidebar-item { flex-direction: column; justify-content: center; gap: 4px; padding: 8px 2px;
+  font-size: 10px; line-height: 1.15; text-align: center; border-radius: 12px; }
+.sidebar:not(.is-open) .sidebar-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+.sidebar:not(.is-open) .sidebar-item .badge { display: none; }
+.sidebar:not(.is-open) .search-container { padding: 6px 18px; }
+.sidebar:not(.is-open) .search-input { padding: 8px 0 8px 40px; color: transparent; }
+.sidebar:not(.is-open) .search-input::placeholder { color: transparent; }
+.sidebar:not(.is-open) .search-icon { left: 35px; }
+.sidebar:not(.is-open) .sidebar-user > div { justify-content: center; }
+.sidebar:not(.is-open) .sidebar-user > div > div:nth-child(2),
+.sidebar:not(.is-open) .sidebar-user button,
+.sidebar:not(.is-open) .sidebar-bottom,
+.sidebar:not(.is-open) .sidebar-scan { display: none; }
+
+.home-search { position: absolute; top: 20px; right: 36px; z-index: 50; width: min(300px, 40vw); padding: 10px 18px;
+  border-radius: 24px; border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.5); color: #fff; font: inherit; font-size: 13px;
+  outline: none; backdrop-filter: blur(8px); }
+.home-search:focus { border-color: #5b8cff; }
+
+/* The banner stands at the very top of a library page. */
+.page.orion-banner-page { padding-top: 0; }
+
+/* Rows and cards */
+.section-row { padding-bottom: 22px; }
+.section-title { font-size: 19px; }
+.media-card { border-radius: 12px; border-color: transparent; }
+.media-card:hover { transform: translateY(-4px); box-shadow: 0 14px 34px rgba(0,0,0,.6), 0 0 0 3px #fff; }
+.cards-scroll { padding-top: 6px; padding-bottom: 8px; scroll-padding-inline: 48px; }
+@media (max-width: 1100px) { .cards-scroll { scroll-padding-inline: 24px; } }
+
+.cw-card { position: relative; flex: 0 0 clamp(210px, 21vw, 290px); aspect-ratio: 16 / 9; padding: 0; border: 0; overflow: hidden;
+  border-radius: 12px; background: var(--bg-card, #121621); color: #fff; cursor: pointer; scroll-snap-align: start; text-align: left; }
+.cw-card:hover, .cw-card:focus-within { box-shadow: 0 0 0 3px #fff; outline: none; }
+.cw-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cw-card__title { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 12px 14px; overflow: hidden; white-space: nowrap;
+  text-overflow: ellipsis; font-size: 13px; font-weight: 600; background: linear-gradient(transparent, rgba(0,0,0,.88)); }
+.cw-card__progress { position: absolute; left: 12px; right: 12px; bottom: 7px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.28); }
+.cw-card__progress i { display: block; height: 100%; border-radius: 2px; background: #5b8cff; }
+.cw-card__open { position: absolute; z-index: 1; inset: 0; border: 0; background: none; cursor: pointer; }
+.cw-card__open:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+
+/* Channel Builder: the buttons stay in sight while the choices scroll, and every empty half hour can take a show. */
+.lineup-bar { position: sticky; z-index: 5; bottom: var(--phone-bar, 0px); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px -20px -20px; padding: 14px 20px;
+  background: var(--bg-card); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.lineup-free { position: absolute; right: 2px; left: 2px; margin-top: 1px; border: 1px dashed transparent; border-radius: 4px; background: none; color: var(--text-muted); font-size: 12px; opacity: .3; cursor: pointer; }
+.lineup-free:hover, .lineup-free:focus-visible { border-color: var(--accent); color: var(--accent); opacity: 1; }
+.lineup-parts { position: sticky; z-index: 6; top: 0; display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; padding: 10px 0; background: var(--bg-primary); }
+.lineup-columns { display: grid; gap: 0 20px; align-items: start; }
+.lineup-line { display: grid; grid-template-columns: minmax(104px, 150px) minmax(0, 1fr); gap: 14px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.channel-builder { --text-muted: #b9bfcc; --text-secondary: #eceef3; --border: rgba(255, 255, 255, .2); }
+.channel-builder .btn-sm { font-size: 15px; }
+.channel-builder ::placeholder { color: var(--text-muted); opacity: .85; }
+.lineup-label, .lineup-help summary { font-size: 16px; font-weight: 600; }
+.lineup-help summary { cursor: pointer; list-style: none; }
+.lineup-help summary::-webkit-details-marker { display: none; }
+.lineup-help summary::after { content: ' ⓘ'; color: var(--text-muted); font-size: 12px; font-weight: 400; }
+@media (max-width: 700px) { .lineup-line { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+@media (min-width: 1300px) { .lineup-columns { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .lineup-parts { display: none; } }
+@media (min-width: 1700px) { .lineup-columns { grid-template-columns: minmax(0, 13fr) minmax(0, 17fr); } .lineup-columns > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; } }

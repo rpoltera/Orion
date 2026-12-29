@@ -1,0 +1,135 @@
+{
+  "version": "2.1.29",
+  "date": "2026-12-29T16:06:37.329Z",
+  "changes": [
+    {
+      "version": "2.1.29",
+      "text": "A movie or show without a trailer plays scenes of 30 seconds each. Your year is on the Admin page only, and the weekly email is switched off for yourself under Sign-in safety."
+    },
+    {
+      "version": "2.1.28",
+      "text": "Channel logos come from Orion itself and are always right on TVs. Your own libraries are in the menu, and a video opens its page first. IPTV lists without junk in names and logos. A switch for trailers in other languages. The Android app comes back when Android ends its page. The Windows installer has one link that stays the same."
+    },
+    {
+      "version": "2.1.27",
+      "text": "Channels with a live stream show their real programs in the TV guide when a guide you added knows them"
+    },
+    {
+      "version": "2.1.26",
+      "text": "Trailers and scenes no longer start over or stop when a page redraws"
+    },
+    {
+      "version": "2.1.25",
+      "text": "The page of a show plays its trailer after ten seconds, then pieces of its episodes"
+    },
+    {
+      "version": "2.1.24",
+      "text": "The TV guide shows the logo of a live channel big, above its name"
+    },
+    {
+      "version": "2.1.23",
+      "text": "The Dashboard is now called Admin page and stands at the top of the menu"
+    },
+    {
+      "version": "2.1.22",
+      "text": "The Channel Builder offers the next available channel number, a list of the free ones, or your own, and says when a number is taken"
+    },
+    {
+      "version": "2.1.21",
+      "text": "\"Add your own streams\" is now said the same way everywhere, covers picked by hand come from TMDB, and the privacy page names every service Orion can ask"
+    },
+    {
+      "version": "2.1.20",
+      "text": "Live streams that come in several sizes play in the largest one, start sooner and keep going through ad breaks"
+    },
+    {
+      "version": "2.1.19",
+      "text": "All live sources are handled the same way"
+    },
+    {
+      "version": "2.1.18",
+      "text": "Album covers now come from the Cover Art Archive, old commercials only when they are marked as free to use, and the privacy page and terms are up to date. The Channel Builder is easier to read"
+    },
+    {
+      "version": "2.1.17",
+      "text": "One Channel Builder: channels are made and changed in one place, with every setting on the first screen and the AI Scheduler at the top"
+    },
+    {
+      "version": "2.1.16",
+      "text": "Channel Builder: time blocks such as Saturday morning cartoons, a week that fills in by itself, and shows added by hand"
+    },
+    {
+      "version": "2.1.15",
+      "text": "Watch together shows everybody the same trailers, invitations pop up on Roku, and the themes reach the TVs again"
+    },
+    {
+      "version": "2.1.14",
+      "text": "Ask for anything in the search bar, downloads for a trip, watch-party invitations, missing subtitles, a guide for your own streams, marathons and AI channels, Your year with a weekly email, shuffle, and apps for Fire TV and Samsung."
+    },
+    {
+      "version": "2.1.13",
+      "text": "People can ask for movies and shows, the Dashboard warns about sign-ins on new devices, and two-step sign-in with an authenticator app."
+    },
+    {
+      "version": "2.1.12",
+      "text": "Right-click a show, movie or episode to play it or see its details."
+    },
+    {
+      "version": "2.1.11",
+      "text": "A click on a cover opens the title instead of starting it. The play button moved from the middle to the corner."
+    },
+    {
+      "version": "2.1.10",
+      "text": "A click on an episode shows what it is about before it plays, and the season list tells each episode's own story."
+    },
+    {
+      "version": "2.1.9",
+      "text": "Tidied up: two files that are no longer used are gone."
+    },
+    {
+      "version": "2.1.8",
+      "text": "Every banner shows the same details: the new episode with its story, or a movie's length, genres and cast. The web player shows the cover and details of what is playing."
+    },
+    {
+      "version": "2.1.7",
+      "text": "The guide's banner and the web player name the episode that is on and tell its own story."
+    },
+    {
+      "version": "2.1.6",
+      "text": "IPTV Streams has the same banner as every other page: the channel plays at the right, with the show on now, its cover and its story. Music shows a music video by the artist."
+    },
+    {
+      "version": "2.1.5",
+      "text": "Live sources start sooner"
+    },
+    {
+      "version": "2.1.4",
+      "text": "A Dashboard for admins: who is watching, and one place for bedtimes, invitations, passwords, trailers and channels"
+    },
+    {
+      "version": "2.1.3",
+      "text": "Proxmox: one command makes the container, gets Ubuntu and installs Orion. The old one asked for a system Proxmox no longer has"
+    },
+    {
+      "version": "2.1.2",
+      "text": "The Suggested tab of a show lists shows like it, and recommended shows always open"
+    },
+    {
+      "version": "2.1.1",
+      "text": "The Orion apps say when there is a newer version of them"
+    },
+    {
+      "version": "2.1.0",
+      "text": "Orion tells administrators when a new version is ready, and how to install it"
+    }
+  ],
+  "apps": {
+    "android": "1.2.2",
+    "computer": "1.2.0",
+    "googletv": "1.4.0",
+    "firetv": "1.1.0",
+    "lg": "1.1.0",
+    "samsung": "1.1.0"
+  },
+  "appsDate": "2026-12-29T15:30:05.047Z"
+}

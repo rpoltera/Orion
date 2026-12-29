@@ -1,0 +1,40 @@
+.party-menu { position: relative; }
+.party-button { display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; color: #fff; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .15); border-radius: var(--radius); cursor: pointer; }
+.party-button.is-on { background: var(--accent); border-color: var(--accent); }
+.party-panel { position: absolute; right: 0; bottom: calc(100% + 12px); z-index: 30; width: 310px; padding: 16px; color: #fff; background: rgba(10, 18, 36, .97); border: 1px solid rgba(255, 255, 255, .18); border-radius: var(--radius-lg); font-size: 13px; }
+.party-panel h4 { margin: 0 0 8px; font-size: 15px; }
+.party-panel p { margin: 0 0 10px; line-height: 1.45; }
+.party-panel ul { margin: 0 0 12px; padding: 0; list-style: none; line-height: 1.8; }
+.party-panel label { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; cursor: pointer; }
+.party-panel .party-hint { color: rgba(255, 255, 255, .65); font-size: 12px; }
+.party-link { display: flex; gap: 6px; margin-bottom: 10px; }
+.party-link input { flex: 1; min-width: 0; padding: 7px 9px; color: #fff; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .2); border-radius: var(--radius); font-size: 12px; }
+.party-link button { display: flex; align-items: center; padding: 0 11px; color: #fff; background: var(--accent); border: 0; border-radius: var(--radius); cursor: pointer; }
+.party-faces { position: fixed; z-index: 10020; display: flex; flex-direction: column; gap: 8px; width: clamp(120px, 13vw, 230px); }
+.party-faces.is-top-right, .party-reopen.is-top-right { top: 76px; right: 24px; }
+.party-faces.is-top-left, .party-reopen.is-top-left { top: 76px; left: 24px; }
+.party-faces.is-bottom-right, .party-reopen.is-bottom-right { bottom: 130px; right: 24px; }
+.party-faces.is-bottom-left, .party-reopen.is-bottom-left { bottom: 130px; left: 24px; }
+.party-faces.is-large { position: static; flex-flow: row wrap; justify-content: center; width: 100%; margin: 16px 0; }
+.party-faces.is-large figure { width: min(260px, 45%); }
+.party-faces figure { position: relative; margin: 0; aspect-ratio: 4 / 3; overflow: hidden; display: flex; align-items: center; justify-content: center; background: rgba(12, 22, 44, .85); border: 1px solid rgba(255, 255, 255, .25); border-radius: 12px; box-shadow: 0 6px 22px rgba(0, 0, 0, .5); }
+.party-faces video, .party-faces img { width: 100%; height: 100%; object-fit: cover; }
+.party-faces video.is-own { transform: scaleX(-1); }
+.party-faces figure > span { font-size: 40px; font-weight: 700; color: rgba(255, 255, 255, .7); }
+.party-faces figcaption { position: absolute; left: 8px; bottom: 6px; max-width: calc(100% - 16px); overflow: hidden; padding: 2px 8px; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; color: #fff; background: rgba(0, 0, 0, .55); border-radius: 10px; }
+.party-faces__buttons { display: flex; justify-content: flex-end; gap: 6px; opacity: .55; transition: opacity .2s; }
+.party-faces:hover .party-faces__buttons, .party-faces__buttons:focus-within { opacity: 1; }
+.party-faces__buttons button, .party-reopen { display: flex; padding: 7px; color: #fff; background: rgba(0, 0, 0, .6); border: 1px solid rgba(255, 255, 255, .25); border-radius: 50%; cursor: pointer; }
+.party-reopen { position: fixed; z-index: 10020; opacity: .55; }
+.party-reopen:hover, .party-reopen:focus { opacity: 1; }
+.party-invitation { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .85); }
+.party-invitation > div { display: flex; flex-direction: column; gap: 12px; width: min(420px, 100%); padding: 30px; text-align: center; color: #fff; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.party-invitation > .is-wide { width: min(640px, 100%); }
+.party-invitation h2 { margin: 0; font-size: 20px; }
+.party-invitation__title { margin: 0 0 8px; font-size: 17px; font-weight: 600; color: var(--accent); }
+.party-invitation .btn { justify-content: center; }
+.party-invitation__no { padding: 6px; color: var(--text-muted); background: none; border: 0; cursor: pointer; }
+.party-invitation small { color: var(--text-muted); line-height: 1.4; }
+
+.party-people > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; }
+.party-people em { color: var(--text-muted); font-size: 12px; }

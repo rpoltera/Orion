@@ -1,0 +1,5 @@
+.playing-now { display: flex; gap: 16px; max-width: min(640px, 75vw); margin-top: 12px; font-size: 14px; font-weight: 600; line-height: 1.5; text-shadow: 0 1px 6px rgb(0 0 0 / 80%); }
+.playing-now img { flex: none; align-self: flex-start; width: 92px; max-height: 138px; border-radius: 6px; object-fit: contain; }
+.playing-now strong { font-size: 20px; }
+.playing-now__facts { color: rgb(255 255 255 / 80%); }
+.playing-now p { display: -webkit-box; margin: 6px 0 0; overflow: hidden; font-weight: 400; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }

@@ -1,0 +1,201 @@
+# Builds the apps for Android, iPhone, Windows, Mac and Linux, and watches a film with each, with a real Orion beside it.
+# The apps end up in the release "apps", the pictures of the tests in branches called test-….
+name: Apps
+on:
+  push:
+    branches: [main]
+    paths: ['Media_Player/Android/**', 'Media_Player/iPhone/**', 'Media_Player/Windows_Mac_Linux/**', 'Source_Code/**', '.github/test-orion.sh', '.github/watch-a-film.mjs', '.github/workflows/apps.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: apps
+  cancel-in-progress: true
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: Source_Code/package-lock.json }
+      - run: npm ci --ignore-scripts --no-audit --no-fund && GENERATE_SOURCEMAP=false npm run react-build
+        working-directory: Source_Code
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: Source_Code/build, retention-days: 1 }
+
+  android:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.11.1 }
+      - run: gradle assembleDebug assembleRelease
+        working-directory: Media_Player/Android
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: Source_Code/package-lock.json }
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: Source_Code/build }
+      - name: Start Orion
+        run: |
+          bash .github/get-packages.sh ffmpeg
+          (cd Source_Code && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm rebuild better-sqlite3)
+          bash .github/test-orion.sh "$RUNNER_TEMP/orion"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Watch a film on an Android phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: mkdir -p shots && node Media_Player/Android/test/watch.mjs Media_Player/Android/app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee shots/test.txt; grep -q "all good" shots/test.txt
+      - name: Say what went wrong
+        if: failure()
+        run: |
+          tail -5 shots/test.txt | cut -c1-900 | sed 's/^/::error::/' || true
+          tail -5 "$RUNNER_TEMP/orion/orion.log" | cut -c1-300 | sed 's/^/::error::/' || true
+      - name: Keep the pictures and logs
+        if: always()
+        shell: bash
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: bash .github/keep-test.sh android ${{ job.status }} shots "$RUNNER_TEMP/orion/orion.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android, path: 'shots', retention-days: 5, overwrite: true }
+
+  iphone:
+    needs: web
+    timeout-minutes: 75
+    # GitHub often has no free Mac and then drops the job; the job "again" repeats it, in turn on the newer and the older kind
+    runs-on: ${{ contains(fromJSON('[2, 4, 6]'), fromJSON(github.run_attempt)) && 'macos-15-intel' || 'macos-15' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: Source_Code/package-lock.json }
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: Source_Code/build }
+      - name: Start Orion
+        run: |
+          brew install -q ffmpeg xcodegen
+          (cd Source_Code && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm rebuild better-sqlite3)
+          bash .github/test-orion.sh "$RUNNER_TEMP/orion"
+      - name: Watch a film on an iPhone
+        working-directory: Media_Player/iPhone
+        run: |
+          mkdir -p ../../shots && xcodegen -q
+          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone 16')][-1])")
+          xcrun simctl boot "$phone" && xcrun simctl bootstatus "$phone" > /dev/null
+          (n=0; while sleep 6; do n=$((n+1)); xcrun simctl io "$phone" screenshot "../../shots/$(printf %03d $n).png" > /dev/null 2>&1; done) &
+          set -o pipefail
+          xcodebuild test -project Orion.xcodeproj -scheme Orion -destination "id=$phone" -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee ../../shots/test.txt | tail -40
+      - name: Say what went wrong
+        if: failure()
+        run: |
+          grep -E "error:|fatal|XCTAssert" shots/test.txt | head -6 | cut -c1-1500 | sed 's/^/::error::/' || true
+      - name: Package for a real iPhone, not signed
+        working-directory: Media_Player/iPhone
+        run: |
+          xcodebuild build -project Orion.xcodeproj -scheme Orion -sdk iphoneos -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/Orion.app Payload/ && zip -qr ../../shots/orion-iphone-unsigned.ipa Payload
+      - name: Keep the pictures and logs
+        if: always()
+        shell: bash
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: bash .github/keep-test.sh iphone ${{ job.status }} shots "$RUNNER_TEMP/orion/orion.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone, path: 'shots', retention-days: 5, overwrite: true }
+
+  desktop:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: windows-latest, name: windows, program: 'dist/win-unpacked/Orion.exe' }
+          - { system: macos-15, name: mac, program: 'dist/mac-arm64/Orion.app/Contents/MacOS/Orion' }
+          - { system: ubuntu-latest, name: linux, program: 'dist/linux-unpacked/orion-desktop' }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: Source_Code/package-lock.json }
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: Source_Code/build }
+      - name: Build the app
+        working-directory: Media_Player/Windows_Mac_Linux
+        run: npm install --no-audit --no-fund && npm test && npm run package
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false', GH_TOKEN: '' }
+      - name: Start Orion
+        timeout-minutes: 10
+        run: |
+          case "$RUNNER_OS" in
+            Windows) choco install ffmpeg -y --no-progress > /dev/null ;;
+            macOS) brew install -q ffmpeg ;;
+            *) bash .github/get-packages.sh ffmpeg xvfb openbox ;;
+          esac
+          mkdir -p shots
+          (cd Source_Code && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm rebuild better-sqlite3) 2>&1 | tee shots/start.txt
+          bash .github/test-orion.sh "$RUNNER_TEMP/orion" 2>&1 | tee -a shots/start.txt
+      - name: Watch a film with the app
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then export DISPLAY=:7; Xvfb :7 -screen 0 1600x900x24 & sleep 2; openbox & sleep 1; fi
+          node Media_Player/Windows_Mac_Linux/test/watch.mjs "$PWD/Media_Player/Windows_Mac_Linux/${{ matrix.program }}" 2>&1 | tee shots/test.txt
+          grep -q "all good" shots/test.txt
+          cp Media_Player/Windows_Mac_Linux/dist/orion-*.{exe,dmg,AppImage} shots/ 2>/dev/null || true
+      - name: Say what went wrong
+        if: failure()
+        run: |
+          (grep -E "Never seen|Error:" shots/test.txt || tail -8 shots/start.txt) | head -8 | cut -c1-900 | sed 's/^/::error::/' || true
+          tail -6 "$RUNNER_TEMP/orion/orion.log" | cut -c1-300 | sed 's/^/::error::/' || true
+      - name: Keep the pictures and logs
+        if: always()
+        shell: bash
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: bash .github/keep-test.sh ${{ matrix.name }} ${{ job.status }} shots "$RUNNER_TEMP/orion/orion.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'desktop-${{ matrix.name }}', path: 'shots', retention-days: 5, overwrite: true }
+
+  results:
+    needs: [android, desktop]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: results }
+      - name: Publish the apps that passed
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          gh release view apps > /dev/null 2>&1 || gh release create apps --title "Orion apps" --notes "The newest apps for Windows, Mac and Linux computers. Each one signed in and watched a film in a test before it was put here. Phones and TVs: see the folders of the repository."
+          find results -name 'orion-*' -not -name '*unsigned*' -type f | while read -r app; do 
+            gh release upload apps "$app" --clobber
+            name=$(basename "$app"); kind=${name#orion-*-}          # orion-1.1.0-win-x64.exe: the same file of older versions goes
+            gh release view apps --json assets -q '.assets[].name' | { grep -- "^orion-[0-9.]*-$kind\$" || true; } | { grep -vxF "$name" || true; } | while read -r old; do gh release delete-asset apps "$old" --yes; done
+            rm "$app"
+          done
+
+  # When GitHub had no free computer for a job it drops it (cancelled, without a single step): once this run is over, it is run again
+  again:
+    needs: [web, android, iphone, desktop]
+    if: ${{ !cancelled() && fromJSON(github.run_attempt) < 8 }}
+    runs-on: ubuntu-latest
+    permissions: { actions: write }
+    steps:
+      - run: |
+          dropped=$(gh api "repos/$GH_REPO/actions/runs/${{ github.run_id }}/jobs?per_page=50" -q '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0)] | length')
+          echo "dropped jobs: $dropped"
+          if [ "$dropped" -gt 0 ]; then gh workflow run again.yml -f run=${{ github.run_id }}; fi
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', GH_REPO: '${{ github.repository }}' }

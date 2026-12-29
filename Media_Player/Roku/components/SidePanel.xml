@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The Settings panel at the right edge: a title and rows of a name and a value. -->
+<component name="SidePanel" extends="Group">
+  <interface>
+    <field id="title" type="string" onChange="showTitle" />
+    <!-- [{ name, value, more: true for an arrow, on: true for a tick }] -->
+    <field id="rows" type="array" onChange="showRows" />
+    <field id="index" type="integer" alwaysNotify="true" onChange="showRows" />
+    <field id="message" type="string" onChange="showMessage" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x00000066" />
+    <Poster translation="[804,24]" width="452" height="672" uri="pkg:/images/round.9.png" blendColor="0x161B2DFA" />
+    <Label id="title" translation="[832,52]" width="396" height="36" vertAlign="center" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+    <Poster id="mark" width="420" height="48" uri="pkg:/images/round.9.png" visible="false" />
+    <Group id="lines" translation="[820,116]" />
+    <Label id="message" translation="[832,580]" width="396" height="100" vertAlign="bottom" wrap="true" maxLines="4" font="font:SmallestSystemFont" color="0xC9D3E6FF" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/OrionStyle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/SidePanel.brs" />
+</component>

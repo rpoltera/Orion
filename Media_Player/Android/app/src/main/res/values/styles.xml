@@ -1,0 +1,8 @@
+<resources>
+    <color name="night">#040714</color>
+    <style name="Orion" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:statusBarColor">@color/night</item>
+        <item name="android:navigationBarColor">@color/night</item>
+    </style>
+</resources>

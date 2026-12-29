@@ -1,0 +1,10 @@
+/* A click on a cover tells what the title is; only this button in the corner starts it at once. */
+.cover-shade { position: absolute; inset: 0; pointer-events: none; transition: background .2s; }
+:hover > .cover-shade { background: rgb(0 0 0 / 30%); }
+.cover-play { position: absolute; z-index: 3; bottom: 10px; left: 8px; display: grid; place-items: center; width: 34px; height: 34px; padding: 0 0 0 2px; border: 0; border-radius: 50%;
+  background: rgb(255 255 255 / 92%); color: #000; cursor: pointer; opacity: 0; transition: opacity .15s, transform .15s; }
+.cover-play.is-middle { inset: 0; margin: auto; }
+:hover > .cover-play, .cover-play:focus-visible { opacity: 1; }
+.cover-play:hover { transform: scale(1.12); }
+.cw-card .cover-play { bottom: auto; top: 10px; }
+@media (hover: none) { .cover-play:not(.is-middle) { display: none; } }        /* a finger has no pointer to see it with */

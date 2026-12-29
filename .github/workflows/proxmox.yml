@@ -1,0 +1,39 @@
+# Installs the server the way the Proxmox script does it inside its container, on Ubuntu 24.04, watches a film and updates it.
+name: Proxmox and Linux server
+on:
+  push:
+    branches: [main]
+    paths: ['Source_Code/**', 'Orion_Server/Proxmox/**', '.github/test-orion.sh', '.github/check-server.mjs', '.github/test-create-lxc.sh', '.github/workflows/proxmox.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: proxmox
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    defaults: { run: { shell: 'bash -eo pipefail {0}' } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Make a container, with a stand-in for Proxmox
+        run: mkdir -p steps && bash .github/test-create-lxc.sh 2>&1 | tee steps/create.txt
+      - name: Install it
+        run: |
+          sudo git config --system --add safe.directory '*'
+          sudo ORION_REPO="file://$GITHUB_WORKSPACE" bash Orion_Server/Proxmox/install_container.sh 2>&1 | tee steps/install.txt
+      - name: Watch a film
+        run: |
+          mkdir -p /tmp/films && chmod 777 /tmp/films
+          { ORION_RUNS=1 bash .github/test-orion.sh /tmp/films && node .github/check-server.mjs; } 2>&1 | tee steps/watch.txt
+      - name: Refuse to install over it
+        run: |
+          ! sudo bash Orion_Server/Proxmox/install_container.sh
+      - name: Update it
+        run: |
+          { sudo bash Orion_Server/Proxmox/update_container.sh && node .github/check-server.mjs; } 2>&1 | tee steps/update.txt
+      - name: Keep the logs
+        if: always()
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: sudo journalctl -u orion --no-pager > steps/orion.txt || true; bash .github/keep-test.sh proxmox ${{ job.status }} steps

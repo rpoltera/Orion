@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The TV Shows and Movies pages, and the page of a show: the picture and story of the title in focus above, the row
+     it is in below, and the top of the next row. It only draws; LibraryHub.brs decides. -->
+<component name="LibraryPage" extends="Group">
+  <interface>
+    <field id="content" type="node" />
+    <!-- { row, item, focused } -->
+    <field id="place" type="assocarray" alwaysNotify="true" onChange="showPlace" />
+    <!-- The trailer to play where the picture is; "" ends it. -->
+    <field id="trailerUrl" type="string" alwaysNotify="true" onChange="showTrailer" />
+    <!-- "finished" or "error", once it stops by itself. -->
+    <field id="trailerEnd" type="string" alwaysNotify="true" />
+  </interface>
+  <children>
+    <TitleBanner id="banner" />
+    <PageClock />
+    <Label translation="[1010,352]" width="190" height="24" horizAlign="right" vertAlign="center" text="OPTIONS" font="font:SmallestSystemFont" color="0xE9EDF5FF" />
+    <Poster translation="[1210,351]" width="26" height="26" uri="pkg:/images/round.9.png" blendColor="0x00000080" />
+    <Label translation="[1210,355]" width="26" height="26" horizAlign="center" vertAlign="center" text="*" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="rowName0" translation="[72,350]" width="900" height="28" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+    <Group id="tiles0" translation="[72,384]" />
+    <Label id="rowName1" translation="[72,636]" width="900" height="28" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+    <Group id="tiles1" translation="[72,670]" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/LibraryPage.brs" />
+</component>

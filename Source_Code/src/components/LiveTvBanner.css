@@ -1,0 +1,9 @@
+/* The banner stays while the list goes by under it, as in the guide: it shows the channel under the pointer.
+   Its height never changes, so the list doesn't move away from the pointer. */
+@media (min-width: 761px) and (min-height: 700px) {
+  .iptv-page .orion-banner { position: sticky; z-index: 5; top: 0; box-sizing: border-box; height: clamp(400px, 56vh, 640px); min-height: 0; gap: 14px; padding-block: 18px 20px; }
+  .iptv-page .orion-banner__cover { height: clamp(110px, 17vh, 220px); margin-bottom: 12px; }
+  .iptv-page .orion-banner__words h2, .iptv-page .orion-banner__subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .iptv-page .orion-banner__words h2 { padding-bottom: 2px; }
+  .iptv-page .orion-banner__words p { -webkit-line-clamp: 2; }
+}

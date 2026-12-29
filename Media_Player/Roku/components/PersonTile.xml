@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- One of the Cast & Crew: a picture with rounded corners, the name and the part played. -->
+<component name="PersonTile" extends="Group">
+  <interface>
+    <!-- { name, role, image } -->
+    <field id="person" type="assocarray" onChange="showPerson" />
+    <field id="selected" type="boolean" onChange="showSelection" />
+    <field id="pageColor" type="color" onChange="showPageColor" />
+  </interface>
+  <children>
+    <Rectangle id="back" translation="[1,1]" width="106" height="106" color="0x2B3650FF" />
+    <Label id="initials" width="108" height="108" horizAlign="center" vertAlign="center" font="font:LargeBoldSystemFont" color="0xC9D3E6FF" />
+    <Poster id="face" width="108" height="108" loadWidth="162" loadHeight="162" loadDisplayMode="scaleToZoom" />
+    <Poster id="mask" width="108" height="108" uri="pkg:/images/corner-mask.9.png" />
+    <Poster id="glow" translation="[-14,-14]" width="136" height="136" uri="pkg:/images/tile-glow.9.png" visible="false" />
+    <Label id="name" translation="[-14,116]" width="136" horizAlign="center" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+    <Label id="role" translation="[-14,140]" width="136" horizAlign="center" font="font:SmallestSystemFont" color="0xD5DEEFFF" maxLines="1" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/OrionStyle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PersonTile.brs" />
+</component>

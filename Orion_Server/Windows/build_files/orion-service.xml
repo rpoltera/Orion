@@ -1,0 +1,18 @@
+<!-- Runs Orion as a Windows service, see https://github.com/winsw/winsw -->
+<service>
+  <id>Orion</id>
+  <name>Orion Media Server</name>
+  <description>Movies, TV shows, music and live channels for the whole house.</description>
+  <executable>%BASE%\node.exe</executable>
+  <arguments>--max-old-space-size=4096 server\index.js</arguments>
+  <workingdirectory>%BASE%\App</workingdirectory>
+  <env name="NODE_ENV" value="production"/>
+  <env name="ORION_DATA_DIR" value="%ProgramData%\Orion"/>
+  <env name="ORION_FFMPEG" value="%BASE%\ffmpeg\ffmpeg.exe"/>
+  <env name="ORION_FFPROBE" value="%BASE%\ffmpeg\ffprobe.exe"/>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="5 sec"/>
+  <stoptimeout>15 sec</stoptimeout>
+  <logpath>%ProgramData%\Orion\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>10240</sizeThreshold><keepFiles>4</keepFiles></log>
+</service>

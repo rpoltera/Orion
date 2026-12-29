@@ -1,0 +1,120 @@
+/* The one banner layout of Orion, the same as on the TV: words at the left on the picture's colour,
+   the picture or its video at the upper right in its own shape, fading into the page. */
+@property --art-color { syntax: '<color>'; inherits: true; initial-value: #1f2333; }
+
+.orion-banner {
+  --banner-gutter: clamp(20px, 3.5vw, 48px);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 28px;
+  min-height: clamp(340px, min(35vw, 62vh), 680px);
+  margin-bottom: 16px;
+  padding: 24px var(--banner-gutter) 28px;
+  overflow: hidden;
+  color: #fff;
+  background: linear-gradient(180deg, var(--art-color) 55%, var(--bg-primary, #040714));
+  transition: --art-color .8s ease;
+}
+
+.orion-banner__stage {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  height: 100%;
+  aspect-ratio: 16 / 9;
+  max-width: 100%;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 48%), linear-gradient(0deg, transparent, #000 48%);
+  mask: linear-gradient(90deg, transparent, #000 48%), linear-gradient(0deg, transparent, #000 48%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.orion-banner__stage img,
+.orion-banner__stage video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  pointer-events: none;
+}
+.orion-banner .orion-banner__stage video, .orion-title-stage .orion-banner__stage video { object-fit: cover; }          /* no still picture beside an older, narrower trailer */
+.orion-banner__stage img { animation: orion-banner-in .6s ease; }
+.orion-banner__stage video { opacity: 0; transition: opacity .8s ease; }
+.orion-banner__stage video.is-playing { opacity: 1; }
+@keyframes orion-banner-in { from { opacity: 0; } }
+
+.orion-banner__words { width: min(560px, 46%); margin-top: auto; }
+.orion-banner__cover { display: block; width: auto; max-width: 100%; height: clamp(130px, 13vw, 240px); margin-bottom: 16px; border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 8px; box-shadow: 0 10px 28px rgb(0 0 0 / 55%); }
+.orion-banner__cover.is-logo { height: clamp(90px, 10vw, 180px); max-width: min(380px, 100%); object-fit: contain; object-position: left bottom; border: 0; box-shadow: none; }
+.orion-banner__label { margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: 3px; color: #b9c8ff; }
+.orion-banner__words h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: clamp(26px, 3.2vw, 46px);
+  font-weight: 700;
+  line-height: 1.1;
+}
+.orion-banner__subtitle { margin-bottom: 8px; font-size: clamp(14px, 1.3vw, 18px); font-weight: 600; }
+.orion-banner__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 10px;
+  font-size: 14px; font-weight: 600; color: rgb(255 255 255 / 88%); }
+.orion-banner__people { margin-top: 8px; font-size: 13px; color: rgb(255 255 255 / 70%); }
+.orion-banner__facts .is-boxed { padding: 1px 8px; border-radius: 5px; background: rgb(0 0 0 / 45%); font-size: 12px; }
+.orion-banner__words p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.55;
+  color: rgb(255 255 255 / 90%);
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.orion-banner__actions { display: flex; min-height: 38px; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.orion-banner__actions .btn { padding-inline: 24px; border-radius: 26px; }
+.orion-banner__actions .btn-primary { background: #fff; color: #0a0c12; }
+.orion-banner__actions .btn-primary .lucide-play { fill: #0a0c12; }
+
+/* The name of a library, its tabs and its buttons, above the title on show. */
+.orion-library-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 32px; }
+.orion-library-head__name { display: flex; align-items: baseline; gap: 12px; }
+.orion-library-head h1 { margin: 0; font-family: var(--font-display); font-size: 26px; font-weight: 700; }
+.orion-library-head__name span { font-size: 13px; color: rgb(255 255 255 / 75%); }
+.orion-library-head__tabs { display: flex; gap: 26px; overflow-x: auto; }
+.orion-library-head__tabs button { flex: 0 0 auto; padding: 8px 0; border: 0; border-bottom: 3px solid transparent;
+  background: transparent; color: rgb(255 255 255 / 75%); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.orion-library-head__tabs button:hover { color: #fff; }
+.orion-library-head__tabs button[aria-pressed="true"] { border-bottom-color: var(--accent); color: #fff; }
+.orion-library-head__actions { display: flex; gap: 8px; margin-left: auto; }
+.orion-library-head__actions .btn { background: rgb(0 0 0 / 45%); border-color: rgb(255 255 255 / 22%); color: #fff; }
+
+/* A page that is all about one title: the same layout, as tall as the window. */
+.orion-title-stage {
+  isolation: isolate;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--art-color);
+  transition: --art-color .8s ease;
+}
+.orion-title-stage .orion-banner__stage { height: auto; width: 64%; }
+/* Beside the picture, not over it. */
+.orion-title-words { flex: 1; min-width: 0; max-width: min(760px, 54%); padding: 0 0 60px 24px; }
+
+@media (max-width: 760px) {
+  .orion-title-words { max-width: none; padding: 24vw 0 60px; }
+  .orion-banner { min-height: 0; }
+  .orion-banner__stage, .orion-title-stage .orion-banner__stage { width: 100%; height: auto;
+    -webkit-mask: linear-gradient(0deg, transparent, #000 55%); mask: linear-gradient(0deg, transparent, #000 55%); }
+  .orion-banner__words { width: 100%; padding-top: 34vw; }
+  .orion-library-head h1 { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orion-banner, .orion-title-stage, .orion-banner__stage video { transition: none; }
+  .orion-banner__stage img { animation: none; }
+}

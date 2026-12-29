@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="OrionLoadTask" extends="Task">
+  <interface>
+    <field id="serverUrl" type="string" />
+    <field id="mode" type="string" />
+    <field id="section" type="string" />
+    <field id="page" type="integer" />
+    <field id="showName" type="string" />
+    <field id="season" type="string" />
+    <field id="volumeLeveling" type="boolean" value="false" />
+    <field id="mediaId" type="string" />
+    <!-- With mode libraryPreview: without a trailer, scenes from the movie will do. -->
+    <field id="scenes" type="boolean" />
+    <field id="token" type="string" />
+    <field id="userName" type="string" />
+    <field id="credential" type="string" />
+    <field id="payload" type="string" />
+    <field id="quality" type="string" value="best" />
+    <field id="direct" type="string" value="auto" />
+    <field id="startAt" type="integer" />
+    <field id="audio" type="string" />
+    <field id="subtitle" type="string" />
+    <!-- { position } or { watched }; with mode watchlist: { key, wanted }; with mode party: { path, body } -->
+    <field id="report" type="assocarray" />
+    <field id="cannotPlay" type="string" />
+    <!-- With mode play: what Orion has to know about a party. -->
+    <field id="party" type="string" />
+    <!-- Set before error: the server did not answer properly this time, so asking again can work. -->
+    <field id="busy" type="boolean" />
+    <!-- The watch time is over: what to show then. -->
+    <field id="watchScreen" type="assocarray" />
+    <field id="unreachable" type="boolean" />
+    <field id="error" type="string" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/OrionLoadTask.brs" />
+</component>

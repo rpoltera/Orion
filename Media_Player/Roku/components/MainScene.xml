@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MainScene" extends="Scene">
+  <interface><field id="startupReady" type="boolean" onChange="startStartupAnimation" /><field id="serverUrl" type="string" alwaysNotify="true" /><field id="memoryPressure" type="boolean" onChange="onMemoryPressure" /><field id="launchRequest" type="assocarray" alwaysNotify="true" onChange="onLaunchRequest" /><function name="spokenCommand" /></interface>
+  <children>
+    <!-- This is the application itself: the banner of the title in focus, the menu over it, then the library rows. -->
+    <Rectangle id="background" width="1280" height="720" color="0x111315FF" />
+    <VoiceTextEditBox id="voiceBox" width="40" />
+    <Group id="pageContent">
+    <TitleBanner id="banner" />
+    <Rectangle id="scrollUniformBackground" translation="[0,360]" width="1280" height="5000" color="0x111315FF" visible="false" />
+    <Rectangle id="sidebar" width="1280" height="82" color="0x00000000" />
+    <Poster id="navSelection" translation="[244,23]" width="112" height="34" uri="pkg:/images/pill-active.png" />
+    <Rectangle id="navAccent" translation="[240,56]" width="120" height="2" color="0xF2F4F8FF" visible="false" />
+    <Poster id="orionLogo" translation="[56,20]" width="86" height="40" uri="pkg:/images/orion-wordmark.png" loadDisplayMode="scaleToFit" visible="false" />
+    <Label id="title" translation="[56,28]" width="170" height="24" text="O  R  I  O  N" font="font:SmallBoldSystemFont" color="0xF2F4F8FF" />
+    <MarkupGrid id="navGrid" translation="[240,23]" itemComponentName="NavItem" itemSize="[120,34]" itemSpacing="[0,0]" numRows="1" numColumns="8" drawFocusFeedbackOnTop="true" focusBitmapBlendColor="0xFFFFFF00" focusFootprintBlendColor="0xFFFFFF00" />
+    <Label id="navLabel0" translation="[240,31]" width="120" height="18" text="Home" font="font:SmallestBoldSystemFont" color="0xC9CDD5FF" horizAlign="center" />
+    <Label id="navLabel1" translation="[360,31]" width="120" height="18" text="TV Shows" font="font:SmallestBoldSystemFont" color="0xC9CDD5FF" horizAlign="center" />
+    <Label id="navLabel2" translation="[480,31]" width="120" height="18" text="Movies" font="font:SmallestBoldSystemFont" color="0xC9CDD5FF" horizAlign="center" />
+    <Label id="navLabel3" translation="[600,31]" width="120" height="18" text="Music" font="font:SmallestBoldSystemFont" color="0xC9CDD5FF" horizAlign="center" />
+    <Label id="navLabel4" translation="[720,31]" width="120" height="18" text="Live TV" font="font:SmallestBoldSystemFont" color="0xC9CDD5FF" horizAlign="center" />
+    <Label id="navLabel5" translation="[840,31]" width="120" height="18" text="Music Videos" font="font:SmallestBoldSystemFont" color="0xC9CDD5FF" horizAlign="center" />
+    <Poster id="navSearchIcon" translation="[1007,28]" width="25" height="25" uri="pkg:/images/nav-search.png" loadDisplayMode="scaleToFit" />
+    <Label id="navLabel7" translation="[1080,31]" width="120" height="18" text="Settings" font="font:SmallestBoldSystemFont" color="0xC9CDD5FF" horizAlign="center" />
+    <Label translation="[1214,26]" width="34" height="30" text="R" font="font:SmallBoldSystemFont" color="0xF2F4F8FF" horizAlign="center" />
+    <Label id="navTooltip" translation="[240,65]" width="190" height="18" font="font:TinySystemFont" color="0xF2F4F8FF" visible="false" />
+    <Label id="server" translation="[8,676]" width="52" height="16" font="font:TinySystemFont" color="0x7F8A98FF" visible="false" />
+    <Label id="connection" translation="[8,696]" width="52" height="14" font="font:TinySystemFont" color="0xB7C0CCFF" visible="false" />
+
+    <Label id="status" translation="[90,535]" width="840" height="14" font="font:TinySystemFont" color="0x96A2B3FF" visible="false" />
+
+    <Label id="shelf1Label" translation="[56,398]" width="960" height="24" font="font:SmallBoldSystemFont" color="0xF4F6FBFF" />
+    <MarkupGrid id="shelf1" translation="[56,430]" itemComponentName="MediaTile" itemSize="[128,192]" itemSpacing="[14,0]" numRows="1" numColumns="9" drawFocusFeedbackOnTop="false" focusBitmapBlendColor="0xFFFFFF00" focusFootprintBlendColor="0xFFFFFF00" />
+    <Group id="manualFocusBorder" translation="[52,426]" visible="false">
+      <Rectangle id="focusTop" width="136" height="3" color="0xFFFFFFFF" />
+      <Rectangle id="focusBottom" translation="[0,197]" width="136" height="3" color="0xFFFFFFFF" />
+      <Rectangle id="focusLeft" width="3" height="200" color="0xFFFFFFFF" />
+      <Rectangle id="focusRight" translation="[133,0]" width="3" height="200" color="0xFFFFFFFF" />
+    </Group>
+    <Label id="shelf2Label" translation="[56,645]" width="960" height="24" font="font:SmallBoldSystemFont" color="0xF4F6FBFF" visible="false" />
+    <MarkupGrid id="shelf2" translation="[56,675]" itemComponentName="MediaTilePassive" itemSize="[128,192]" itemSpacing="[14,0]" numRows="1" numColumns="9" drawFocusFeedbackOnTop="false" focusBitmapBlendColor="0xFFFFFF00" focusFootprintBlendColor="0xFFFFFF00" visible="false" />
+    </Group>
+    <Group id="libraryGrid" visible="false">
+      <Rectangle width="1280" height="720" color="0x111315FF" />
+      <Label id="gridTitle" translation="[56,12]" width="760" height="28" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+      <Label id="gridFocusName" translation="[56,42]" width="900" height="22" font="font:SmallestSystemFont" color="0xB9C8FFFF" maxLines="1" />
+      <Label id="gridCount" translation="[860,16]" width="320" height="22" font="font:SmallestSystemFont" color="0x9AA3B8FF" horizAlign="right" />
+      <Group id="gridTiles" translation="[56,72]" />
+      <Label id="gridMessage" translation="[56,330]" width="1120" height="40" font="font:SmallSystemFont" color="0xE6E9F2FF" horizAlign="center" />
+      <Rectangle id="gridRailMark" translation="[1217,72]" width="34" height="22" color="0x5B8CFF66" />
+      <Group id="gridRail" translation="[1214,72]" />
+    </Group>
+    <Group id="focusPopup" visible="false">
+      <Rectangle width="320" height="292" color="0x14161BFF" />
+      <Video id="cardTrailerVideo" width="320" height="180" visible="false" mute="false" enableUI="false" />
+      <Poster id="focusPopupPoster" width="320" height="180" loadWidth="480" loadHeight="270" loadDisplayMode="scaleToFill" />
+      <Label id="focusPopupTitle" translation="[12,187]" width="296" height="22" font="font:SmallBoldSystemFont" color="0xF2F4F8FF" maxLines="1" wrap="false" />
+      <Label id="focusPopupMeta" translation="[12,212]" width="296" height="16" font="font:TinySystemFont" color="0xC9CDD5FF" maxLines="1" wrap="false" />
+      <Label id="focusPopupDetails" translation="[12,232]" width="296" height="53" font="font:TinySystemFont" color="0xE3E6EBFF" maxLines="3" wrap="true" />
+    </Group>
+    <Rectangle id="pageScrollTrack" translation="[1267,92]" width="5" height="560" color="0xFFFFFF30" visible="false" />
+    <Rectangle id="pageScrollThumb" translation="[1267,92]" width="5" height="112" color="0xFFFFFFFF" visible="false" />
+    <LiveGuide id="liveGuide" visible="false" />
+    <LibraryPage id="libraryPage" visible="false" />
+    <TabBar id="tabBar" visible="false" />
+    <TitlePage id="moviePage" visible="false" />
+    <SideMenu id="sideMenu" visible="false" />
+    <Video id="video" width="1280" height="720" visible="false" enableUI="true" />
+    <Poster id="tuneStatic" uri="pkg:/images/tune-static.png" width="1920" height="1080" visible="false" />
+    <!-- Up and Down while a channel plays: the channel they lead to. -->
+    <Group id="surfCard" translation="[56,560]" visible="false">
+      <Poster width="780" height="104" uri="pkg:/images/round.9.png" blendColor="0x081022F0" />
+      <Label id="surfNumber" translation="[20,0]" width="110" height="104" horizAlign="center" vertAlign="center" font="font:LargeBoldSystemFont" color="0x5B8CFFFF" />
+      <Label id="surfName" translation="[146,16]" width="490" height="36" vertAlign="center" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+      <Label id="surfState" translation="[646,16]" width="110" height="36" horizAlign="right" vertAlign="center" font="font:SmallestSystemFont" color="0xB7C0CCFF" />
+      <Label id="surfShow" translation="[146,54]" width="610" height="32" vertAlign="center" font="font:SmallSystemFont" color="0xD3D8E6FF" maxLines="1" />
+    </Group>
+    <Timer id="surfRest" duration="0.8" repeat="false" />
+    <Timer id="surfCardDone" duration="4" repeat="false" />
+    <Group id="musicScreen" visible="false">
+      <Rectangle width="1280" height="720" color="0x0A0D18FF" />
+      <Label translation="[80,46]" width="1120" height="36" text="NOW PLAYING" font="font:MediumBoldSystemFont" color="0xAAB7D2FF" />
+      <Rectangle translation="[80,128]" width="420" height="420" color="0x20283CFF" />
+      <Label translation="[130,300]" width="320" height="60" text="ORION MUSIC" horizAlign="center" font="font:LargeBoldSystemFont" color="0x62708FFF" />
+      <Poster id="musicArt" translation="[80,128]" width="420" height="420" loadWidth="480" loadHeight="480" loadDisplayMode="scaleToFit" />
+      <Label id="musicCount" translation="[560,144]" width="620" height="32" font="font:SmallSystemFont" color="0xAAB7D2FF" />
+      <Label id="musicTitle" translation="[560,198]" width="620" height="140" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" wrap="true" maxLines="3" />
+      <Label id="musicSubtitle" translation="[560,352]" width="620" height="80" font="font:MediumSystemFont" color="0xCFD5E3FF" wrap="true" maxLines="2" />
+      <Label id="musicTime" translation="[560,458]" width="620" height="32" font="font:MediumSystemFont" color="0xFFFFFFFF" />
+      <Label id="musicStatus" translation="[560,505]" width="620" height="56" font="font:SmallSystemFont" color="0xAAB7D2FF" wrap="true" maxLines="2" />
+      <Group translation="[80,584]">
+        <Rectangle id="musicControlBg0" width="208" height="56" color="0x253149FF" />
+        <Label id="musicControlLabel0" translation="[0,10]" width="208" height="36" text="Previous" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" />
+      </Group>
+      <Group translation="[306,584]">
+        <Rectangle id="musicControlBg1" width="208" height="56" color="0x253149FF" />
+        <Label id="musicControlLabel1" translation="[0,10]" width="208" height="36" text="Play" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" />
+      </Group>
+      <Group translation="[532,584]">
+        <Rectangle id="musicControlBg2" width="208" height="56" color="0x253149FF" />
+        <Label id="musicControlLabel2" translation="[0,10]" width="208" height="36" text="Next" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" />
+      </Group>
+      <Group translation="[758,584]">
+        <Rectangle id="musicControlBg3" width="208" height="56" color="0x253149FF" />
+        <Label id="musicControlLabel3" translation="[0,10]" width="208" height="36" text="Stop" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" />
+      </Group>
+      <Group translation="[984,584]">
+        <Rectangle id="musicControlBg4" width="208" height="56" color="0x253149FF" />
+        <Label id="musicControlLabel4" translation="[0,10]" width="208" height="36" text="Back" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" />
+      </Group>
+      <Label translation="[80,654]" width="1120" height="28" text="Left / Right: Select     OK: Activate     REW / FF: Skip tracks" font="font:SmallSystemFont" color="0xAAB7D2FF" horizAlign="center" />
+    </Group>
+    <SidePanel id="settingsPage" visible="false" />
+    <Group id="searchPage" visible="false">
+      <Rectangle width="1280" height="720" color="0x111315FF" />
+      <Label translation="[80,60]" width="1120" height="54" text="Search Orion" font="font:LargeBoldSystemFont" />
+      <Label translation="[80,120]" width="1120" height="30" text="Hold the microphone button and say a movie or show, or type it here." font="font:SmallSystemFont" color="0xC9CDD5FF" />
+      <DynamicMiniKeyboard id="searchKeyboard" translation="[80,180]" />
+      <Label id="searchTyped" translation="[680,240]" width="520" height="120" wrap="true" maxLines="2" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+      <Button id="searchGo" translation="[680,380]" minWidth="220" text="Search" />
+    </Group>
+    <Group id="pleaseWait" visible="false">
+      <Rectangle width="1280" height="720" color="0x07090FFF" />
+      <Poster id="waitArt" width="1280" height="720" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToFill" />
+      <Rectangle width="1280" height="720" color="0x07090F99" />
+      <Poster translation="[0,380]" width="1280" height="70" uri="pkg:/images/startup-name.png" />
+      <Label id="waitTitle" translation="[0,474]" width="1280" height="44" horizAlign="center" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="waitText" translation="[0,528]" width="1280" height="30" horizAlign="center" font="font:SmallSystemFont" color="0xC9CDD5FF" />
+      <Rectangle translation="[480,580]" width="320" height="4" color="0xFFFFFF30" />
+      <Rectangle id="waitBar" translation="[480,580]" width="0" height="4" color="0x6F7FFFFF" />
+      <Label translation="[0,650]" width="1280" height="24" horizAlign="center" text="Back: stop waiting     *: server settings" font="font:SmallestSystemFont" color="0x9AA3B8FF" />
+    </Group>
+    <Timer id="tuneStaticTick" duration="0.06" repeat="true" />
+    <Timer id="waitDelay" duration="1.2" repeat="false" />
+    <Timer id="waitTick" duration="1" repeat="true" />
+    <Timer id="progressTimer" duration="30" repeat="true" />
+    <Timer id="settingsDone" duration="1.5" repeat="false" />
+    <Animation id="pageScrollAnimation" duration="0.22" easeFunction="inOutQuad">
+      <Vector2DFieldInterpolator id="pageScrollInterpolator" key="[0.0,1.0]" keyValue="[[0,0],[0,-360]]" fieldToInterp="pageContent.translation" />
+    </Animation>
+    <Timer id="previewDelay" duration="10" repeat="false" />
+    <Timer id="cardTrailerDelay" duration="2" repeat="false" />
+    <Timer id="focusPopupTimer" duration="5" repeat="false" />
+    <Timer id="rowScrollTimer" duration="0.24" repeat="false" />
+    <Group id="startupOverlay">
+      <Rectangle width="1280" height="720" color="0x07090FFF" />
+      <Poster id="startupBackground" width="1280" height="720" scaleRotateCenter="[640,360]" loadSync="true" uri="pkg:/images/startup-art.jpg" loadDisplayMode="scaleToFill" />
+      <Poster id="startupVeil" width="1280" height="720" loadSync="true" uri="pkg:/images/startup-veil.png" loadDisplayMode="scaleToFill" />
+      <Poster id="startupName" translation="[0,430]" width="1280" height="70" loadSync="true" uri="pkg:/images/startup-name.png" />
+      <Rectangle translation="[480,556]" width="320" height="4" color="0xFFFFFF30" />
+      <Rectangle id="startupProgress" translation="[480,556]" width="4" height="4" color="0x6F7FFFFF" />
+      <Label translation="[0,578]" width="1280" height="26" horizAlign="center" text="Loading your library" font="font:SmallestSystemFont" color="0x9AA3B8FF" />
+      <Label id="startupVersion" translation="[960,654]" width="256" height="30" horizAlign="right" vertAlign="center" font="font:SmallestSystemFont" color="0xFFFFFF99" />
+    </Group>
+    <Animation id="startupAnimation" duration="5" easeFunction="linear">
+      <Vector2DFieldInterpolator key="[0.0,1.0]" keyValue="[[1.0,1.0],[1.07,1.07]]" fieldToInterp="startupBackground.scale" />
+      <FloatFieldInterpolator key="[0.0,0.3,0.65,1.0]" keyValue="[4.0,150.0,240.0,320.0]" fieldToInterp="startupProgress.width" />
+    </Animation>
+    <Timer id="startupTimeout" duration="6" repeat="false" />
+    <!-- Skip Intro and Next Episode, at the bottom right of what plays. -->
+    <Group id="playerPrompt" visible="false">
+      <Poster id="promptBack" height="52" uri="pkg:/images/round.9.png" blendColor="0x2F6BFFFF" />
+      <Poster id="promptGlow" translation="[-14,-14]" height="80" uri="pkg:/images/tile-glow.9.png" blendColor="0x5B8CFFFF" />
+      <Label id="promptLabel" translation="[28,0]" height="52" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+    </Group>
+    <!-- The watch time is nearly over. -->
+    <Group id="watchNotice" visible="false" translation="[340,36]">
+      <Poster width="600" height="60" uri="pkg:/images/round.9.png" blendColor="0x081022F0" />
+      <Label id="watchNoticeLabel" translation="[24,0]" width="552" height="60" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+    </Group>
+    <!-- The watch time is over: the words the admin chose, on one of Orion's pictures. -->
+    <Group id="watchScreen" visible="false">
+      <Rectangle width="1280" height="720" color="0x0A1030FF" />
+      <Poster id="watchPicture" width="1280" height="720" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" />
+      <Rectangle width="1280" height="720" color="0x04061461" />
+      <Label id="watchTitle" translation="[120,150]" width="1040" height="136" horizAlign="center" vertAlign="bottom" wrap="true" maxLines="2" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="watchText" translation="[190,300]" width="900" height="170" horizAlign="center" wrap="true" maxLines="5" font="font:MediumSystemFont" color="0xF2F4FFFF" />
+      <Label id="watchAgain" translation="[190,486]" width="900" height="32" horizAlign="center" font="font:SmallSystemFont" color="0xE0E5F8FF" />
+      <Poster translation="[570,556]" width="140" height="52" uri="pkg:/images/round.9.png" blendColor="0x2F6BFFFF" />
+      <Poster translation="[556,542]" width="168" height="80" uri="pkg:/images/tile-glow.9.png" blendColor="0x5B8CFFFF" />
+      <Label translation="[570,556]" width="140" height="52" horizAlign="center" vertAlign="center" text="OK" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+    </Group>
+    <!-- Watching together: the others, over what plays. -->
+    <Group id="partyFaces" translation="[1084,36]" visible="false" />
+    <Timer id="partyTick" duration="0.5" repeat="true" />
+    <Timer id="inviteTick" duration="12" repeat="true" />
+    <Timer id="watchNoticeDone" duration="8" repeat="false" />
+    <Timer id="watchTick" duration="60" repeat="true" />
+    <Timer id="promptTimer" duration="10" repeat="false" />
+    <!-- An episode is over: what comes next. -->
+    <Group id="upNext" visible="false">
+      <Rectangle width="1280" height="720" color="0x000000FF" />
+      <Poster id="upNextArt" width="1280" height="720" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToFill" opacity="0.4" />
+      <Label id="upNextLine" translation="[140,236]" width="1000" horizAlign="center" font="font:MediumSystemFont" color="0xA9C4FFFF" />
+      <Label id="upNextTitle" translation="[140,284]" width="1000" horizAlign="center" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+      <Label id="upNextMeta" translation="[140,350]" width="1000" horizAlign="center" font="font:SmallSystemFont" color="0xD3D8E6FF" />
+      <Poster translation="[540,414]" width="200" height="52" uri="pkg:/images/round.9.png" blendColor="0x2F6BFFFF" />
+      <Poster translation="[526,400]" width="228" height="80" uri="pkg:/images/tile-glow.9.png" blendColor="0x5B8CFFFF" />
+      <Poster translation="[568,430]" width="20" height="20" uri="pkg:/images/icon-play.png" />
+      <Label translation="[600,414]" height="52" vertAlign="center" text="Play now" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+      <Label translation="[140,492]" width="1000" horizAlign="center" text="Press Back to stop here" font="font:SmallestSystemFont" color="0xB7C0CCFF" />
+    </Group>
+    <Timer id="upNextTick" duration="1" repeat="true" />
+    <Group id="bellPopup" translation="[840,366]" visible="false">
+      <Rectangle width="400" height="314" color="0x111315F2" />
+      <Rectangle width="400" height="4" color="0xE5A00DFF" />
+      <Poster id="bellPictureA" translation="[8,12]" width="384" height="240" loadWidth="384" loadHeight="240" loadDisplayMode="scaleToFit" opacity="0" />
+      <Poster id="bellPictureB" translation="[8,12]" width="384" height="240" loadWidth="384" loadHeight="240" loadDisplayMode="scaleToFit" opacity="0" />
+      <Label id="bellLabel" translation="[12,258]" width="376" height="28" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="bellHint" translation="[12,286]" width="376" height="22" font="font:SmallestSystemFont" color="0xB7C0CCFF" />
+    </Group>
+    <!-- Somebody on this Orion invites whoever watches here. -->
+    <Group id="invitePopup" translation="[320,470]" visible="false">
+      <Poster width="640" height="180" uri="pkg:/images/round.9.png" blendColor="0x101630F5" />
+      <Label id="inviteFrom" translation="[32,22]" width="576" height="38" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+      <Label id="inviteTitle" translation="[32,66]" width="576" height="30" font="font:SmallSystemFont" color="0xC9CDD5FF" maxLines="1" />
+      <Poster id="invitePill" translation="[32,114]" width="150" height="44" uri="pkg:/images/round.9.png" blendColor="0xFFFFFFFF" />
+      <Label id="inviteJoin" translation="[32,114]" width="150" height="44" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" text="Join" />
+      <Label id="inviteNo" translation="[196,114]" width="150" height="44" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" text="Not now" />
+    </Group>
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/RokuSignIn.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ServerSettings.brs" />
+  <script type="text/brightscript" uri="pkg:/components/StartupAnimation.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PleaseWait.brs" />
+  <script type="text/brightscript" uri="pkg:/components/TuneStatic.brs" />
+  <script type="text/brightscript" uri="pkg:/components/VideoQuality.brs" />
+  <script type="text/brightscript" uri="pkg:/components/DirectPlay.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PlaybackChoices.brs" />
+  <script type="text/brightscript" uri="pkg:/components/SettingsPanel.brs" />
+  <script type="text/brightscript" uri="pkg:/components/WatchProgress.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MediaPages.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MoviePage.brs" />
+  <script type="text/brightscript" uri="pkg:/components/VoiceSearch.brs" />
+  <script type="text/brightscript" uri="pkg:/components/VoiceControls.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PreviewContent.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+  <script type="text/brightscript" uri="pkg:/components/LibraryGrid.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MusicPlayer.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Recording.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MusicHero.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Doorbell.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PlayerPrompts.brs" />
+  <script type="text/brightscript" uri="pkg:/components/WatchTime.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Party.brs" />
+  <script type="text/brightscript" uri="pkg:/components/PartyInvitation.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Watchlist.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Shuffle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/GuideShows.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ChannelSurfing.brs" />
+</component>

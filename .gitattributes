@@ -1,0 +1,5 @@
+# The installers are big: not in the source archives, which the Mac server is installed from.
+Orion_Server/Windows/*.exe binary export-ignore
+Media_Player/Windows_Mac_Linux/*.exe binary export-ignore
+Media_Player/Windows_Mac_Linux/*.dmg binary export-ignore
+Media_Player/Windows_Mac_Linux/*.AppImage binary export-ignore

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Somebody in the party: the newest picture of their camera, or the first letter of their name. -->
+<component name="PartyFace" extends="Group">
+  <interface>
+    <field id="tag" type="string" />
+    <field id="name" type="string" onChange="showName" />
+    <field id="camera" type="boolean" onChange="showCamera" />
+    <field id="picture" type="string" onChange="showPicture" />
+  </interface>
+  <children>
+    <Rectangle width="160" height="120" color="0x20283CFF" />
+    <Label id="letter" width="160" height="104" horizAlign="center" vertAlign="center" font="font:LargeBoldSystemFont" color="0xA9C4FFFF" />
+    <Poster id="pictureA" width="160" height="120" loadWidth="240" loadHeight="180" loadDisplayMode="scaleToZoom" opacity="0" />
+    <Poster id="pictureB" width="160" height="120" loadWidth="240" loadHeight="180" loadDisplayMode="scaleToZoom" opacity="0" />
+    <Rectangle translation="[0,98]" width="160" height="22" color="0x000000A0" />
+    <Label id="caption" translation="[8,98]" width="144" height="22" vertAlign="center" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/PartyFace.brs" />
+</component>

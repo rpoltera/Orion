@@ -1,0 +1,21 @@
+# Orion Media Server. Change the media folder, then:  docker compose up -d
+services:
+  orion:
+    image: ghcr.io/rpoltera/orion:latest
+    container_name: orion
+    restart: unless-stopped
+    ports:
+      - "3001:3001"      # the server, for admins; TVs and apps
+      - "3010:3010"      # the player, for everybody who watches
+    environment:
+      TZ: Etc/UTC          # your time zone, e.g. America/New_York
+      PUID: 1000           # the user and group that may read your media
+      PGID: 1000
+    volumes:
+      - ./orion-data:/var/lib/orion
+      - /path/to/your/media:/media:ro
+    # Intel or AMD graphics:
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # NVIDIA graphics (needs the NVIDIA Container Toolkit):
+    # gpus: all

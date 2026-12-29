@@ -1,0 +1,6 @@
+Orion Media Server comes with:
+- Node.js, MIT licence, https://github.com/nodejs/node
+- WinSW (orion-service.exe), MIT licence, https://github.com/winsw/winsw
+- the packages in App\node_modules, each with its own licence
+
+ffmpeg is not part of it. The installer gets it from https://www.gyan.dev/ffmpeg/builds/, under the GNU GPL version 3.

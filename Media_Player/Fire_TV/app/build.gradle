@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' }
+
+// The pages are the LG app's, the Android part is the Google TV app's; only what is in src/main differs.
+// Both are looked for beside this folder, or in -PtvPages=<folder> and -PgoogleTv=<folder>.
+def pages = file(findProperty('tvPages') ?: '../../LG_webOS')
+def googleTv = file("${findProperty('googleTv') ?: '../../Google_TV'}/app/src/main")
+def webFolder = layout.buildDirectory.dir('pages')
+def appInfo = new groovy.json.JsonSlurper().parse(file('src/main/web/appinfo.json'))
+
+tasks.register('tvPages', Sync) {
+    into webFolder
+    from(pages) { exclude 'vendor/**', 'index.html', 'appinfo.json', 'README.md', 'assets/icon.png', 'assets/large-icon.png', 'assets/system-splash.png', '*.bak*', '*.ipk' }
+    from("$googleTv/web") {
+        exclude 'appinfo.json'
+        filesMatching('index.html') { filter { it.replace('<script src="platform.js" defer></script>', '<script src="platform.js" defer></script><script src="firetv.js" defer></script>') } }
+    }
+    from 'src/main/web'
+}
+preBuild.dependsOn 'tvPages'
+
+android {
+    namespace 'com.orion.firetv'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.orion.firetv'
+        minSdk 22          // Fire OS 5
+        targetSdk 35
+        versionCode 2
+        versionName appInfo.version
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main {
+        assets.srcDirs = [webFolder]
+        java.srcDirs = ['src/main/java', "$googleTv/java"]
+        res.srcDirs = ["$googleTv/res"]
+    }
+    lint { checkReleaseBuilds false }
+}

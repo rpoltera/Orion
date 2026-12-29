@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orion</title>
+<style>
+  :root { color-scheme: dark; }
+  body { box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 18px; max-width: 440px; min-height: 100vh; margin: auto; padding: 24px;
+    background: #040714; color: #f2f5fb; font: 16px/1.45 system-ui, sans-serif; }
+  img { width: 190px; mix-blend-mode: screen; }
+  h1 { margin: 10px 0 0; font-size: 24px; }
+  p { margin: 0; color: #a9b3c8; }
+  form { display: flex; flex-direction: column; gap: 12px; }
+  input, button { box-sizing: border-box; width: 100%; height: 52px; border-radius: 12px; font: inherit; }
+  input { padding: 0 16px; border: 1px solid #2b3350; background: #0d1226; color: inherit; font-size: 18px; }
+  input:focus { border-color: #4da3ff; outline: none; }
+  button { border: 0; background: #0063e5; color: #fff; font-weight: 700; }
+  button:disabled { opacity: .55; }
+  #problem { min-height: 24px; color: #ffb4a8; }
+</style>
+</head>
+<body>
+  <img src="logo.png" alt="Orion">
+  <h1>Where is your Orion?</h1>
+  <p>Type the address of your Orion server, such as 192.168.1.20, or the web address you use away from home.</p>
+  <form id="form">
+    <input id="address" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Address of your Orion server" placeholder="192.168.1.20" required>
+    <button id="go">Connect</button>
+  </form>
+  <p id="problem" role="alert"></p>
+  <button id="downloads" hidden>Watch your downloads</button>
+  <script>
+    const field = document.getElementById('address'), go = document.getElementById('go'), problem = document.getElementById('problem');
+    const busy = on => { go.disabled = on; go.textContent = on ? 'Looking for Orion…' : 'Connect'; };
+    window.notFound = () => { busy(false); problem.textContent = 'No Orion answers at that address.'; };
+    document.getElementById('form').noValidate = true;
+    document.getElementById('form').addEventListener('submit', event => {
+      event.preventDefault();
+      if (!field.value.trim()) return;
+      problem.textContent = '';
+      busy(true);
+      OrionApp.connect(field.value);
+    });
+    /** Without Orion there is still what was downloaded. */
+    window.downloadsChanged = () => {
+      let kept = { titles: [] };
+      try { kept = JSON.parse(OrionApp.downloads()); } catch { /* not known yet */ }
+      document.getElementById('downloads').hidden = !kept.titles.some(title => title.person === kept.person && title.state === 'done');
+    };
+    document.getElementById('downloads').onclick = () => OrionApp.openDownloads();
+    window.downloadsChanged();
+    field.value = OrionApp.server();
+    problem.textContent = decodeURIComponent(location.hash.slice(1));
+  </script>
+</body>
+</html>

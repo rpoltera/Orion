@@ -1,0 +1,6 @@
+/* In line with the grid of titles below it. */
+.helper-answer { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 0 var(--library-gutter, 48px); font-size: 15px; font-weight: 600; }
+.helper-answer button { display: flex; align-items: center; gap: 6px; }
+.helper-answer svg { flex: none; }
+@media (max-width: 1100px) { .helper-answer { padding: 0 24px; } }
+@media (max-width: 700px) { .helper-answer { padding: 0 16px; } }

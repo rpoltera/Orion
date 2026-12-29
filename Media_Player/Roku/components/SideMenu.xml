@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The slim bar down the left edge; Left opens it into the whole menu. -->
+<component name="SideMenu" extends="Group">
+  <interface>
+    <!-- [{ label, icon }] -->
+    <field id="entries" type="array" onChange="showEntries" />
+    <field id="viewer" type="string" onChange="showViewer" />
+    <!-- The entry being shown. -->
+    <field id="current" type="integer" value="0" onChange="showCurrent" />
+    <!-- The entry under the remote, or -1 while closed. -->
+    <field id="index" type="integer" value="-1" alwaysNotify="true" onChange="showIndex" />
+  </interface>
+  <children>
+    <Group id="closed">
+      <Rectangle width="52" height="720" color="0x00000073" />
+      <Poster translation="[10,72]" width="32" height="32" uri="pkg:/images/guide-disc.png" blendColor="0x5FBFA8FF" loadDisplayMode="scaleToFit" />
+      <Label id="letter" translation="[10,72]" width="32" height="32" horizAlign="center" vertAlign="center" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" />
+      <Rectangle id="here" width="4" height="32" />
+      <Group id="icons" translation="[0,148]" />
+    </Group>
+    <Group id="opened" visible="false">
+      <Rectangle width="1280" height="720" color="0x00000080" />
+      <Rectangle width="300" height="720" color="0x10141FFA" />
+      <Poster translation="[32,66]" width="44" height="44" uri="pkg:/images/guide-disc.png" blendColor="0x5FBFA8FF" loadDisplayMode="scaleToFit" />
+      <Label id="openLetter" translation="[32,66]" width="44" height="44" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="viewerName" translation="[90,66]" width="196" height="44" vertAlign="center" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" maxLines="1" />
+      <Poster id="mark" width="268" height="52" uri="pkg:/images/round.9.png" />
+      <Group id="rows" translation="[16,148]" />
+    </Group>
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/OrionStyle.brs" />
+  <script type="text/brightscript" uri="pkg:/components/SideMenu.brs" />
+</component>

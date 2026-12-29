@@ -1,0 +1,72 @@
+# Makes the Windows installer of the server, installs it on a fresh Windows, watches a film and removes it again.
+# Only what passes is published, in the release "windows-server".
+name: Windows server
+on:
+  push:
+    branches: [main]
+    paths: ['Source_Code/**', 'Orion_Server/Windows/**', '.github/test-orion.sh', '.github/check-server.mjs', '.github/workflows/windows-server.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-server
+  cancel-in-progress: true
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: Source_Code/package-lock.json }
+      - name: Build Orion
+        shell: bash
+        working-directory: Source_Code
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund && GENERATE_SOURCEMAP=false BROWSER=none CI= npm run react-build
+          npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm rebuild better-sqlite3
+      - name: Make the installer
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
+          New-Item -ItemType Directory -Force $env:RUNNER_TEMP\steps | Out-Null
+          try { Orion_Server\Windows\build_files\build.ps1 } catch { "$_" | Tee-Object $env:RUNNER_TEMP\steps\build.txt; exit 1 }
+      - name: Install it
+        run: |
+          $installer = Get-ChildItem Orion_Server\Windows\build_files\dist\*.exe
+          Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\install.log" -Wait
+          Get-CimInstance Win32_Service -Filter "Name='Orion'" | Format-List State, StartMode, StartName, PathName | Tee-Object $env:RUNNER_TEMP\steps\service.txt
+          if ((Get-Service Orion).Status -ne 'Running') { throw 'The service does not run.' }
+          if ((icacls "$env:ProgramData\Orion") -match 'BUILTIN\\Users') { throw 'Every user can read the data.' }
+      - name: Watch a film
+        shell: bash
+        run: |
+          export PATH="$PATH:/c/Program Files/Orion Server/ffmpeg" ORION_RUNS=1
+          { bash .github/test-orion.sh 'C:\Films' && node .github/check-server.mjs; } 2>&1 | tee "$RUNNER_TEMP/steps/watch.txt"
+      - name: Install it again over the running one
+        run: |
+          Start-Process (Get-ChildItem Orion_Server\Windows\build_files\dist\*.exe) -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Start-Sleep 15
+      - name: Its film and its viewer are still there
+        shell: bash
+        run: node .github/check-server.mjs 2>&1 | tee "$RUNNER_TEMP/steps/again.txt"
+      - name: Remove it
+        run: |
+          Start-Process "$env:ProgramFiles\Orion Server\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5
+          if (Get-Service Orion -ErrorAction SilentlyContinue) { throw 'The service is still there.' }
+          if (Get-NetFirewallRule -Name Orion -ErrorAction SilentlyContinue) { throw 'The firewall is still open.' }
+          if (-not (Test-Path "$env:ProgramData\Orion\orion.db")) { throw 'The data is gone.' }
+      - name: Publish it
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: |
+          gh release view windows-server > /dev/null 2>&1 || gh release create windows-server --title "Orion server for Windows" --notes "The newest installer. GitHub installed it on a fresh Windows, watched a film, updated it and removed it again before it was put here."
+          gh release upload windows-server Orion_Server/Windows/build_files/dist/*.exe --clobber
+          # only the newest one stays; its name is always the same, so links to it keep working
+          gh release view windows-server --json assets -q '.assets[].name' | { grep -vx orion-server-setup.exe || true; } | while read -r old; do gh release delete-asset windows-server "$old" --yes; done
+      - name: Keep the logs
+        if: always()
+        shell: bash
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: bash .github/keep-test.sh windows-server ${{ job.status }} "$RUNNER_TEMP/steps" "$RUNNER_TEMP/install.log" /c/ProgramData/Orion/logs

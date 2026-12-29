@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MediaTilePassive" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="showContent" />
+    <field id="focusPercent" type="float" />
+  </interface>
+  <children>
+    <Rectangle id="background" width="128" height="192" color="0x121621FF" />
+    <Poster id="poster" width="128" height="192" loadDisplayMode="scaleToFit" />
+    <Label id="menuTitle" translation="[8,50]" width="112" height="60" font="font:SmallestBoldSystemFont" color="0xF9FAFBFF" horizAlign="center" vertAlign="center" maxLines="3" wrap="true" visible="false" />
+    <Label id="menuSubtitle" translation="[8,116]" width="112" height="36" font="font:SmallestSystemFont" color="0xB8C0D0FF" horizAlign="center" vertAlign="center" maxLines="2" wrap="true" visible="false" />
+    <Poster id="captionShade" translation="[0,77]" width="236" height="56" uri="pkg:/images/card-fade.png" loadDisplayMode="scaleToFill" visible="false" />
+    <Label id="caption" translation="[10,100]" width="216" height="20" font="font:SmallestBoldSystemFont" color="0xFFFFFFFF" maxLines="1" wrap="false" visible="false" />
+    <Rectangle id="progressTrack" translation="[10,124]" width="216" height="3" color="0xFFFFFF55" visible="false" />
+    <Rectangle id="progressFill" translation="[10,124]" width="1" height="3" color="0x5B8CFFFF" visible="false" />
+  </children>
+  <script type="text/brightscript" uri="pkg:/components/MediaTilePassive.brs" />
+</component>

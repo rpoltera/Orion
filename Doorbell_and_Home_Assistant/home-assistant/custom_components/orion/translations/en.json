@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Orion",
+        "description": "The address and key are in Orion under Settings, Integrations, Home Assistant.",
+        "data": { "host": "Orion address and port", "key": "Integration key" }
+      }
+    },
+    "error": {
+      "bad_key": "Orion refused the key.",
+      "cannot_connect": "Orion could not be reached."
+    },
+    "abort": { "already_configured": "Orion is already connected." }
+  },
+  "services": {
+    "show_camera": {
+      "name": "Show on Orion TVs",
+      "description": "Puts a camera picture or a message in the corner of TVs that are playing.",
+      "fields": {
+        "camera": { "name": "Camera", "description": "Leave empty to show only the message." },
+        "tvs": { "name": "TVs", "description": "Leave empty to use the TVs ticked on Orion's doorbell page." },
+        "pause_tvs": { "name": "TVs that pause", "description": "These pause the show while it is up; the others keep playing. They must also be among the TVs shown. With TVs left empty, Orion's own pause choices apply too." },
+        "kind": { "name": "Kind", "description": "Notice is for anything. The others are doorbell events." },
+        "message": { "name": "Message", "description": "Text shown with the picture." },
+        "where": { "name": "Where", "description": "Smaller second line, such as Front door." },
+        "seconds": { "name": "Seconds", "description": "How long it stays up." },
+        "phone": { "name": "Phone", "description": "Also send it to the phone." }
+      }
+    }
+  }
+}

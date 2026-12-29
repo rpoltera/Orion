@@ -1,0 +1,19 @@
+/* A person's own year on Orion */
+.year-cards, .year-lists, .year-cards ~ .year-card { margin-right: 28px; margin-left: 28px; }
+.year-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.year-card { padding: 20px; border-radius: 16px; background: var(--bg-secondary); border: 1px solid var(--border); }
+.year-card.big { grid-column: 1 / -1; background: linear-gradient(120deg, rgba(var(--accent-rgb), 0.35), rgba(var(--accent-rgb), 0.05)); }
+.year-card b { display: block; font-size: clamp(28px, 4vw, 44px); line-height: 1.1; }
+.year-card.big b { font-size: clamp(38px, 7vw, 84px); }
+.year-card span, .year-card h2 + p { color: var(--text-secondary); font-size: 14px; }
+.year-card h2 { margin: 0 0 12px; font-size: 16px; }
+.year-card ol { margin: 0; padding: 0; list-style: none; }
+.year-card li { display: flex; gap: 12px; align-items: center; padding: 7px 0; font-size: 14px; }
+.year-card li > button { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.year-card li > button:hover, .year-card li > button:focus-visible { color: var(--accent); }
+.year-card li > em { width: 22px; font-style: normal; font-weight: 800; color: var(--accent); }
+.year-card li > strong { flex: 1; font-weight: 600; }
+.year-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.year-months { display: flex; align-items: flex-end; gap: 6px; height: 150px; }
+.year-months div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; font-size: 11px; color: var(--text-muted); }
+.year-months i { display: block; min-height: 2px; margin-bottom: 6px; border-radius: 4px 4px 0 0; background: var(--accent); }
