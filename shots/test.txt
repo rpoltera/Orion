@@ -1,0 +1,16 @@
+ok: the page that asks for the address
+ok: a wrong address is refused
+ok: Orion's player
+ok: the sign-in
+ok: the pages of the player
+ok: no page wider than the screen
+ok: the film
+ok: its Play button
+ok: the film plays
+ok: on the whole screen
+ok: sideways
+ok: Back closes the player
+ok: still signed in after a restart
+ok: the app says its version
+ok: the page comes back when Android ends it
+all good
