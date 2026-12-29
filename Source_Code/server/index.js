@@ -56,6 +56,7 @@ const { AdBreaks } = require('./services/ad-breaks');
 const { EpisodeWords } = require('./services/episode-words');
 const { Requests } = require('./services/requests');
 const { OwnedTitles } = require('./services/owned-titles');
+const { RequestLinks } = require('./services/request-links');
 const { TwoStep } = require('./services/two-step');
 const { SignIns, describeDevice } = require('./services/sign-ins');
 const tvClip = require('./services/tv-clip');
@@ -419,7 +420,8 @@ const playerExtras = new PlayerExtras({
 });
 const watchlist = new Watchlist({ file: path.join(PATHS.DATA_DIR, 'watchlist.json'), log: log('Watchlist') });
 const owned = new OwnedTitles(db);
-const requests = new Requests({ file: path.join(PATHS.DATA_DIR, 'requests.json'), ask: askTmdb, canAsk: () => Boolean(getConfig().tmdbApiKey), isOwned: title => owned.has(title) });
+const requestLinks = new RequestLinks({ file: path.join(PATHS.DATA_DIR, 'request-links.json'), tvdbIdOf: async tmdbId => (await askTmdb(`tv/${tmdbId}/external_ids`, {})).tvdb_id });
+const requests = new Requests({ file: path.join(PATHS.DATA_DIR, 'requests.json'), ask: askTmdb, canAsk: () => Boolean(getConfig().tmdbApiKey), isOwned: title => owned.has(title), links: requestLinks }).start();
 const twoStep = new TwoStep({ file: path.join(PATHS.DATA_DIR, 'two-step.json') });
 const watchTimes = new WatchTimes({ file: path.join(PATHS.DATA_DIR, 'watch-times.json'), people: () => db.users || [], log: log('WatchTimes') }).watch();
 const signIns = new SignIns({
@@ -565,6 +567,7 @@ async function start() {
     app.use('/api', require('./routes/your-year')({ diary, letter, userOf }));
     app.use('/api', require('./routes/now-watching')({ nowWatching, watchTimes, userOf, people: () => db.users || [] }));
     app.use('/api', require('./routes/requests')({ requests, userOf }));
+    app.use('/api', require('./routes/request-links')({ links: requestLinks }));
     app.use('/api', require('./routes/sign-in-safety')({
       twoStep, signIns, userOf, people: () => db.users || [], auth: orionAuth,
       isPassword: req => require('./routes/users').verifyPin(String(req.body?.password || ''), req.person.password || req.person.pin),

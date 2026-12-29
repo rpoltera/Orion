@@ -15,6 +15,7 @@ import { normalizeHomeLayout } from '../utils/homeLayout';
 import DebugLogPanel from '../components/DebugLogPanel';
 import OutsideAccess from '../components/OutsideAccess';
 import SubtitleSettings from '../components/SubtitleSettings';
+import RequestLinks from '../components/RequestLinks';
 import Updates, { OwnVersion } from '../components/Updates';
 
 function MiniBarChart({ data, color = 'var(--accent)', height = 48, label }) {
@@ -2680,6 +2681,7 @@ const TAB_GROUPS = [
   {
     label: 'Integrations',
     tabs: [
+      { id: 'requestlinks',  icon: Plus,  label: 'Radarr and Sonarr' },
       { id: 'homeassistant', icon: Zap,   label: 'Home Assistant' },
       { id: 'doorbell',      icon: Clock, label: 'Doorbell' },
     ]
@@ -3598,6 +3600,7 @@ const TAB_GROUPS = [
           <ActivityTab API={API} />
         )}
         {activeTab === 'subtitles' && <SubtitleSettings />}
+        {activeTab === 'requestlinks' && <RequestLinks />}
         {activeTab === 'outside' && <OutsideAccess />}
         {activeTab === 'updates' && <Updates />}
         {activeTab === 'debug' && <DebugLogPanel API={API} />}

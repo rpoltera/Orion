@@ -7,7 +7,7 @@ import useOrionList from '../hooks/useOrionList';
 /** What an admin still has to look at: sign-ins on new devices and unanswered requests. */
 export default function WaitingForYou() {
   const safety = useOrionList('/sign-in-safety'), asked = useOrionList('/requests');
-  const signIns = (safety.state?.signIns || []).filter(({ waits }) => waits), requests = (asked.state?.requests || []).filter(({ state }) => state === 'asked');
+  const signIns = (safety.state?.signIns || []).filter(({ waits }) => waits), requests = (asked.state?.requests || []).filter(({ state, problem }) => state === 'asked' || (state === 'coming' && problem));
   const isRead = safety.state && asked.state;
   return <>
     <Notice notice={safety.notice} onClose={safety.closeNotice} />

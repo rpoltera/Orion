@@ -1,7 +1,11 @@
 {
-  "version": "2.1.30",
-  "date": "2026-12-29T19:47:07.283Z",
+  "version": "2.1.31",
+  "date": "2026-12-29T22:24:21.194Z",
   "changes": [
+    {
+      "version": "2.1.31",
+      "text": "Search now also finds movies and shows you do not have, each with a Request button. Orion can pass the requests you say yes to on to your own Radarr and Sonarr (Settings, Integrations)."
+    },
     {
       "version": "2.1.30",
       "text": "Pages open faster, playback starts faster on a busy server, restarts are quick, open pages say when Orion was updated, and every episode is filed under the proper name of its show"
@@ -117,10 +121,6 @@
     {
       "version": "2.1.2",
       "text": "The Suggested tab of a show lists shows like it, and recommended shows always open"
-    },
-    {
-      "version": "2.1.1",
-      "text": "The Orion apps say when there is a newer version of them"
     }
   ],
   "apps": {

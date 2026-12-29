@@ -21,7 +21,7 @@ module.exports = function requestRoutes({ requests, userOf }) {
   router.get('/requests', signedIn, list);
   router.get('/requests/find', signedIn, tried(async (req, res) => { const words = String(req.query.q || '').trim(); res.json({ titles: words ? await requests.find(words) : [] }); }));
   router.post('/requests', signedIn, tried(async (req, res) => { await requests.add(req.person, req.body || {}); list(req, res); }));
-  router.put('/requests/:id', signedIn, bossOnly, tried((req, res) => { requests.answer(req.params.id, req.body || {}); list(req, res); }));
+  router.put('/requests/:id', signedIn, bossOnly, tried(async (req, res) => { await requests.answer(req.params.id, req.body || {}); list(req, res); }));
   router.delete('/requests/:id', signedIn, tried((req, res) => { requests.remove(req.params.id, req.person, req.isBoss); list(req, res); }));
   return router;
 };

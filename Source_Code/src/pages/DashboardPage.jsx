@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpCircle, PlusCircle, Clapperboard, Globe, KeyRound, Lock, Download, Mail, MoonStar, Newspaper, PartyPopper, Play, ShieldCheck, Subtitles, Tv2, Users } from 'lucide-react';
+import { ArrowUpCircle, PlusCircle, Clapperboard, Globe, KeyRound, Lock, Download, Mail, MoonStar, Newspaper, PartyPopper, Play, Send, ShieldCheck, Subtitles, Tv2, Users } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import NowWatching from '../components/NowWatching';
 import WaitingForYou from '../components/WaitingForYou';
@@ -19,6 +19,7 @@ const TOOLS = [
   { page: 'users', Icon: Users, name: 'Users', about: 'Who may watch which movies, shows and channels', stands: ({ people }) => people && counted(people.users, 'user') },
   { page: 'users:passwords', Icon: KeyRound, name: 'Passwords', about: 'Reset links by email or text, or set by you' },
   { page: 'requests', Icon: PlusCircle, name: 'Requests', about: 'Movies and shows people ask for', stands: ({ asked }) => asked && `${counted(asked.requests.filter(({ state }) => state === 'asked'), 'open request')}` },
+  { page: 'settings:requestlinks', Icon: Send, name: 'Radarr and Sonarr', about: 'Requests you say yes to are passed on to them', stands: ({ links }) => links?.movie && (['movie', 'tv'].filter(type => links[type].isReady).map(type => (type === 'tv' ? 'Sonarr' : 'Radarr')).join(' and ') || 'Not set up') },
   { page: 'safety', Icon: ShieldCheck, name: 'Sign-in safety', about: 'Two-step sign-in, and who signed in on which device', stands: ({ safety }) => safety && `Yours is ${safety.on ? 'on' : 'off'}` },
   { page: 'settings:extras', Icon: Clapperboard, name: 'Trailers and pre-rolls', about: 'What plays before a movie or a show' },
   { page: 'settings:playback', Icon: Play, name: 'Direct play and quality', about: 'Send files as they are, or convert them' },
@@ -30,7 +31,7 @@ const TOOLS = [
   { page: 'year', Icon: PartyPopper, name: 'Your year', about: 'What you watched this year, month by month' },
   { page: 'updates', Icon: ArrowUpCircle, name: 'Updates', about: 'What is new, and how to get it', stands: ({ news }) => news && (news.isNew ? 'Update available' : 'Up to date') },
 ];
-const ASKED = { times: '/watch-times', invited: '/invitations', people: '/users', asked: '/requests', safety: '/sign-in-safety', letter: '/news-letter' };
+const ASKED = { times: '/watch-times', invited: '/invitations', people: '/users', asked: '/requests', links: '/request-links', safety: '/sign-in-safety', letter: '/news-letter' };
 
 /** The admin's first page: who is signed in and watching, and the way to everything that can be set up. */
 export default function DashboardPage() {

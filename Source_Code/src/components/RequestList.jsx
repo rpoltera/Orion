@@ -18,9 +18,11 @@ export default function RequestList({ requests, isAdmin, busy, onAnswer, onRemov
       <div className="watch-words">
         <b>{request.title}{request.year ? ` (${request.year})` : ''}</b>
         <span>{[request.type === 'tv' ? 'TV show' : 'Movie', request.people && `asked by ${request.people.join(', ')}`, when(request.at)].filter(Boolean).join(' · ')}</span>
-        <em className={`request-state is-${request.state}`}>{STATES[request.state]}{request.note && `: ${request.note}`}</em>
+        <em className={`request-state is-${request.state}`}>{STATES[request.state]}{request.state === 'coming' && request.sentTo && ` · ${request.sentTo} has it`}{request.note && `: ${request.note}`}</em>
+        {request.problem && <span className="request-problem">{request.problem} Orion tries again by itself.</span>}
       </div>
       {isAdmin && request.state !== 'ready' && <>
+        {request.sendTo && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onAnswer(request, 'coming')}>Send to {request.sendTo}</button>}
         {request.state !== 'coming' && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onAnswer(request, 'coming')}>It’s coming</button>}
         {request.state !== 'declined' && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onAnswer(request, 'declined')}>No</button>}
       </>}

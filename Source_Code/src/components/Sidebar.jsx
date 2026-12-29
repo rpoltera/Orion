@@ -12,7 +12,7 @@ import { here } from '../utils/site';
 import {
   Home, Film, Tv, Music, Video, Radio, Tv2, Settings,
   Search, Zap, HardDrive, Plus, Users, FolderOpen, Tag,
-  LayoutDashboard, MoonStar, Cpu, RefreshCw, Layers, Mic, Server, ArrowUpCircle, PlusCircle, ShieldCheck, Download } from 'lucide-react';
+  LayoutDashboard, MoonStar, Cpu, RefreshCw, Layers, Mic, Server, ArrowUpCircle, ShieldCheck, Download } from 'lucide-react';
 
 /** Tabs with a line of their own in the menu; any other tab, such as users:passwords, lights up its page. */
 const OWN_LINE = ['users:times'];
@@ -108,7 +108,6 @@ export default function Sidebar({ menuOpen, setMenuOpen }) {
         <div className="sidebar-section" style={{ marginTop: isAdmin ? 8 : 0 }}>BROWSE</div>
         {hasUpdate && navItem('updates', ArrowUpCircle, 'Update available', null)}
         {navItem('home', Home, 'Home', null)}
-        {!currentUser?.kid && !currentUser?.maxRating && navItem('requests', PlusCircle, 'Requests', null)}
         {canKeep && navItem('downloads', Download, 'Downloads', null)}
         {assistant.ready && !here().isServer && navItem('assistant', Mic, assistant.name, null)}
 
