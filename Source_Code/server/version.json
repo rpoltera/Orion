@@ -1,7 +1,11 @@
 {
-  "version": "2.1.29",
-  "date": "2026-12-29T16:06:37.329Z",
+  "version": "2.1.30",
+  "date": "2026-12-29T19:47:07.283Z",
   "changes": [
+    {
+      "version": "2.1.30",
+      "text": "Pages open faster, playback starts faster on a busy server, restarts are quick, open pages say when Orion was updated, and every episode is filed under the proper name of its show"
+    },
     {
       "version": "2.1.29",
       "text": "A movie or show without a trailer plays scenes of 30 seconds each. Your year is on the Admin page only, and the weekly email is switched off for yourself under Sign-in safety."
@@ -117,10 +121,6 @@
     {
       "version": "2.1.1",
       "text": "The Orion apps say when there is a newer version of them"
-    },
-    {
-      "version": "2.1.0",
-      "text": "Orion tells administrators when a new version is ready, and how to install it"
     }
   ],
   "apps": {

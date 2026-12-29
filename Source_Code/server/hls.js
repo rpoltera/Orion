@@ -19,6 +19,8 @@ const SEGMENT_DURATION = 2;
 const MAX_SESSIONS     = 20;
 const SESSION_IDLE_MS  = 5 * 60 * 1000;
 
+const { DecodePlace } = require('./services/decode-place');
+const decodePlace = new DecodePlace();
 let HLS_DIR    = null;
 let ffmpegExe  = 'ffmpeg';
 let encoderRef = null;
@@ -43,6 +45,7 @@ function init(dataDir, ffmpegPath, encRef, coordinator = null) {
   ffmpegExe  = ffmpegPath || 'ffmpeg';
   encoderRef = encRef;
   playbackCoordinator = coordinator;
+  decodePlace.watch();
   if (!fs.existsSync(HLS_DIR)) fs.mkdirSync(HLS_DIR, { recursive: true });
   cleanOldSegments();
   setInterval(cleanIdleSessions, 60000);
@@ -86,6 +89,10 @@ function needsEncoder(tier, videoCodecHint, audioCodecHint) {
 function getNvdecArgs(encoder, videoCodecHint, gpuId = null) {
   const video = String(videoCodecHint || '').trim().toLowerCase();
   if (!String(encoder || '').includes('nvenc') || !NVDEC_VIDEO.has(video)) return [];
+  if (decodePlace.onProcessor()) {
+    console.log(`[HLS] Decode: processor (${video}), the graphics card's reader is full`);
+    return [];
+  }
 
   const selectedGpu = Number.isInteger(gpuId) ? gpuId : 0;
   console.log(`[HLS] Decode: CUDA/NVDEC (${video}) on GPU ${selectedGpu}`);
@@ -131,7 +138,7 @@ function probeInputCodecs(filePath, videoHint = null, audioHint = null) {
   }
 }
 
-function getEncoderArgs(encoder, tier, videoCodecHint, audioCodecHint, gpuId = null, tenBit = false) {
+function getEncoderArgs(encoder, tier, videoCodecHint, audioCodecHint, gpuId = null, tenBit = false, onCard = false) {
   const { scale, videoBitrate, crf } = tier;
   const args = [];
 
@@ -146,11 +153,10 @@ function getEncoderArgs(encoder, tier, videoCodecHint, audioCodecHint, gpuId = n
     if (scale) {
       if (encoder.includes('nvenc')) {
         const [width, height] = scale.split(':');
-        const cudaInput = NVDEC_VIDEO.has(String(videoCodecHint || '').toLowerCase());
         // This FFmpeg build lacks the scale_cuda options Orion previously
         // emitted.  Decode on NVDEC, then download only for the portable CPU
         // scale filter before handing frames back to NVENC.
-        args.push('-vf', cudaInput
+        args.push('-vf', onCard
           ? `hwdownload,format=${tenBit ? 'p010le' : 'nv12'},scale=w=${width}:h=${height},format=yuv420p`
           : `scale=w=${width}:h=${height},format=yuv420p`);
       } else {
@@ -305,15 +311,14 @@ async function beginSession(filePath, quality = 'source', audioTrack = 0, seekTi
   // H.264 stream-copy sessions do not decode video at all.  Avoid creating a
   // CUDA context for those sessions; that reduces their startup work and
   // leaves the GPU immediately available for HEVC/AV1 transcodes.
-  if (needsEncoder(tier, effectiveVideoCodec, effectiveAudioCodec)) {
-    args.push(...getNvdecArgs(encoder, effectiveVideoCodec, playbackClaim?.gpuId));
-  }
+  const cardReads = needsEncoder(tier, effectiveVideoCodec, effectiveAudioCodec) ? getNvdecArgs(encoder, effectiveVideoCodec, playbackClaim?.gpuId) : [];
+  args.push(...cardReads);
   if (softwareHevc) args.push('-threads', '4');
   if (disc) args.push('-threads', '4');
   args.push(...(disc?.options || []), ...(live?.args || ['-i', disc?.source || filePath]));
   if (seekTime > 0 && disc?.seekAfterInput) args.push('-ss', String(seekTime));
 
-  const encArgs = getEncoderArgs(encoder, tier, effectiveVideoCodec, effectiveAudioCodec, playbackClaim?.gpuId, tenBit);
+  const encArgs = getEncoderArgs(encoder, tier, effectiveVideoCodec, effectiveAudioCodec, playbackClaim?.gpuId, tenBit, cardReads.length > 0);
   args.push(...encArgs);
   if (disc && !encArgs.includes('copy')) args.push('-pix_fmt', 'yuv420p', '-threads:v', '4');
   if (softwareHevc) args.push('-pix_fmt', 'yuv420p', '-threads:v', '4');

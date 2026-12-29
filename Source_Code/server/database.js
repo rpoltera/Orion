@@ -6,6 +6,7 @@
 
 const path = require('path');
 const fs   = require('fs');
+const crypto = require('crypto');
 
 let db_conn = null;
 let _dirty  = {};
@@ -64,15 +65,20 @@ function initSQLite(dataDir) {
   }
 }
 
+// What each table held when it was last read or written. Writing the big ones takes seconds in which Orion answers nobody,
+// so a table that is marked but did not change is not written again.
+const _written = {};
+const fingerprint = text => crypto.createHash('sha1').update(text).digest('base64');
+
 function loadFromSQLite() {
   if (!db_conn) return null;
   try {
     const result = {};
     for (const { key, value } of db_conn.prepare('SELECT key, value FROM kv_arrays').all()) {
-      try { result[key] = JSON.parse(value) || []; } catch { result[key] = []; }
+      try { result[key] = JSON.parse(value) || []; _written[key] = fingerprint(value); } catch { result[key] = []; }
     }
     for (const { key, value } of db_conn.prepare('SELECT key, value FROM kv_objects').all()) {
-      try { result[key] = JSON.parse(value) || {}; } catch { result[key] = {}; }
+      try { result[key] = JSON.parse(value) || {}; _written[key] = fingerprint(value); } catch { result[key] = {}; }
     }
     const meta = db_conn.prepare(`SELECT value FROM meta WHERE key='lastUpdated'`).get();
     if (meta) result.lastUpdated = meta.value;
@@ -107,14 +113,19 @@ function saveDirtyTables(db) {
   const tables = Object.keys(_dirty).filter(k => _dirty[k]);
   if (!tables.length) return;
   const stmts = getStmts();
+  const fresh = {};
   const run = db_conn.transaction(() => {
     for (const t of tables) {
-      if (ARRAY_TABLES.includes(t))       stmts.upsertArr.run(t, JSON.stringify(db[t] || []));
-      else if (OBJECT_TABLES.includes(t)) stmts.upsertObj.run(t, JSON.stringify(db[t] || {}));
+      const isArray = ARRAY_TABLES.includes(t);
+      if (!isArray && !OBJECT_TABLES.includes(t)) continue;
+      const text = JSON.stringify(db[t] || (isArray ? [] : {})), mark = fingerprint(text);
+      if (_written[t] === mark) continue;
+      (isArray ? stmts.upsertArr : stmts.upsertObj).run(t, text);
+      fresh[t] = mark;
     }
     stmts.upsertMeta.run('lastUpdated', new Date().toISOString());
   });
-  try { run(); _dirty = {}; }
+  try { run(); _dirty = {}; Object.assign(_written, fresh); }
   catch (e) { console.error('[DB] save error:', e.message); }
 }
 

@@ -313,6 +313,8 @@ function assignGpu() {
 // decoding and re-encoding the source live. Records carry the format name; the
 // engine ignores copies in any other format.
 const { encodersFor, buildArgs } = require('./preseg-encoders');
+const { DecodePlace } = require('./services/decode-place');
+const decodePlace = new DecodePlace().watch();
 
 // Same track choice as the playout engine: the non-cover-art video stream,
 // the English audio track when one is tagged, and nothing at all when every
@@ -433,7 +435,7 @@ function actuallySpawn(item, useCpu, info, reservedGpu) {
   rendition.note(item, { status: 'processing', startedAt: Date.now(), gpuId });
 
   const tempDir = path.join(PRESEG_TEMP, rendition.tempName(item));
-  const encoders = encodersFor(info, !useCpu && cfg.hwAccel === 'nvenc');
+  const encoders = encodersFor(info, !useCpu && cfg.hwAccel === 'nvenc', decodePlace.onProcessor());
 
   const launch = (attempt) => {
   const encoder = encoders[attempt];

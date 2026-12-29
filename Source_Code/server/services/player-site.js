@@ -39,12 +39,13 @@ class PlayerSite {
     this.listener = listener;
   }
 
-  close() {
+  /** now: also ends what is still being sent, for when Orion stops. */
+  close({ now = false } = {}) {
     clearTimeout(this.timer);
     const { listener } = this;
     this.listener = null; this.port = null; this.asked = null;
     listener?.close();
-    listener?.closeIdleConnections?.();
+    if (now) listener?.closeAllConnections?.(); else listener?.closeIdleConnections?.();
   }
 
   /** Tells a page where it is: "player", "server <port of the player>", or "shared" where one address serves both. */

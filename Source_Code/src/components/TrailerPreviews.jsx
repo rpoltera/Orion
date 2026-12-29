@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import Hls from 'hls.js';
 import { useApp } from '../contexts/AppContext';
 import Banner, { BannerWords } from './Banner';
 import TitleButtons from './TitleButtons';
@@ -133,13 +132,17 @@ export function TrailerVideo({ url, onEnded, onError: failed, onBlocked: blocked
   const [ready, setReady] = useState(!isPlaylist);
   useEffect(() => {
     if (!isPlaylist) return undefined;
-    if (!Hls.isSupported()) { onError?.(); return undefined; }
-    const hls = new Hls({ maxBufferLength: 20, fragLoadingTimeOut: 30000 });
-    hls.on(Hls.Events.MANIFEST_PARSED, () => setReady(true));
-    hls.on(Hls.Events.ERROR, (_, { fatal }) => { if (fatal) onError?.(); });
-    hls.loadSource(url);
-    hls.attachMedia(video.current);
-    return () => hls.destroy();
+    let hls = null, gone = false;
+    import('hls.js').then(({ default: Hls }) => {
+      if (gone) return;
+      if (!Hls.isSupported()) { onError?.(); return; }
+      hls = new Hls({ maxBufferLength: 20, fragLoadingTimeOut: 30000 });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => setReady(true));
+      hls.on(Hls.Events.ERROR, (_, { fatal }) => { if (fatal) onError?.(); });
+      hls.loadSource(url);
+      hls.attachMedia(video.current);
+    }).catch(() => { if (!gone) onError?.(); });
+    return () => { gone = true; hls?.destroy(); };
   }, [url, isPlaylist, onError]);
   const play = useCallback(() => {
     const player = video.current;

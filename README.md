@@ -301,11 +301,20 @@ The Roku app needs a server version that provides the Home layout, so keep the s
 
 ---
 
+## ⚡ Speed
+
+- **The pages open fast** — the browser fetches a small first file and gets the other pages when it has time. It keeps the files it has until an update.
+- **Playback starts fast on a busy server** — when the graphics card's video reader is full, a computer with eight or more processor cores and time to spare reads the video itself, and the card only writes it.
+- **Restarts are quick** — Orion saves only what changed. Scheduled tasks that a restart cut off run again five minutes later.
+- **One name per show** — episodes from folders with download names are filed under the proper name of their show. Your files are never renamed.
+
 ## 🔄 Updates
 
 Orion looks on GitHub once a day. When a newer version is ready, administrators see **Update available** at the top of the menu. It opens Settings → Updates, which lists what is new and how to update this kind of install: Linux or Proxmox, Docker, Unraid, TrueNAS, Windows or Mac. Other users see nothing of it.
 
 **The apps** ask your Orion for their newest version. The Android, Windows, Mac, Linux, Google TV and Fire TV apps say when there is a newer one and where to get it; the LG and Samsung apps say so too. Roku updates apps from its store by itself.
+
+**Open pages** take the new version when you move to another page. Somebody who stays on one page sees **Orion was updated** with a Reload button.
 
 Orion never installs an update by itself and sends nothing about you; GitHub sees your internet address, as every website does.
 

@@ -37,7 +37,7 @@ const { createLibraryAdder } = require('./services/library-adder');
 const { createFirstAdded } = require('./services/first-added');
 const { createLibraryWatcher } = require('./services/library-watcher');
 const { findEncoder } = require('./services/hardware-encoder');
-const { releaseInterruptedTasks } = require('./services/scheduler-recovery');
+const { releaseInterruptedTasks, runAgain } = require('./services/scheduler-recovery');
 const { OutsideAccess, visitor } = require('./services/outside-access');
 const { OutsideCheck } = require('./services/outside-check');
 const { Updates, APP_FILES } = require('./services/updates');
@@ -339,7 +339,9 @@ const invalidateGroupedCache = () => { if (_libraryRouteRef?.invalidateGroupedCa
 
 // Shared deps passed to route modules
 const firstAdded = createFirstAdded({ file: path.join(PATHS.DATA_DIR, 'first-added.json') });
-const settleDates = (type, items) => (type === 'movies' ? firstAdded.settle(items) : 0);
+// What new titles get before they are filed: movies the day they first came, episodes the proper name of their show.
+const SETTLE = { movies: items => firstAdded.settle(items), tvShows: items => seriesNames.settle(items) };
+const settleDates = (type, items) => SETTLE[type]?.(items) || 0;
 let _libraryAdder = null;
 function libraryAdder() {
   _libraryAdder ||= createLibraryAdder({
@@ -507,6 +509,8 @@ async function start() {
   loadConfig();
   await loadDB();
   if (settleDates('movies', db.movies)) saveDB(false, 'movies');
+  const renamed = settleDates('tvShows', db.tvShows);
+  if (renamed) { rebuildIndex('tvShows'); saveDB(false, 'tvShows'); console.log(`[Library] ${renamed} episodes are filed under the proper name of their show`); }
 
   // The HLS route existed but its engine was never initialized, leaving the
   // player to fall back to one-off direct FFmpeg streams.  Use the system
@@ -858,6 +862,7 @@ async function start() {
     saveDB(true, 'scheduledTasks');
     console.log(`[Scheduler] released tasks cut off by the restart: ${released.join(', ')}`);
   }
+  runAgain(db.scheduledTasks, { run: runTask });
 
   // SCHEDULER_TICK_v1 — fire due tasks every 60s
   setInterval(() => {
@@ -1673,6 +1678,8 @@ password=${password||''}
   // Serve React build
   const buildPath = path.join(__dirname, '..', 'build');
   if (fs.existsSync(buildPath)) {
+    // The names of these files change with every version, so a browser may keep them. index.html is asked for each time.
+    app.use('/static', express.static(path.join(buildPath, 'static'), { immutable: true, maxAge: '1y', fallthrough: false }));
     app.use(express.static(buildPath));
     app.get('*', (req, res) => { if (!req.path.startsWith('/api')) res.sendFile(path.join(buildPath, 'index.html')); else res.status(404).json({ error: 'Not found' }); });
   }
@@ -1830,9 +1837,9 @@ password=${password||''}
     try { require('./loop-watchdog').stop(); } catch (_) {}
     try { require('./restart-survival').killNonChannelChildren(); } catch (_) {}
     saveDB(true);
-    try { server.closeIdleConnections && server.closeIdleConnections(); } catch (_) {}
-    playerSite.close();
+    playerSite.close({ now: true });
     server.close(() => process.exit(0));
+    try { server.closeAllConnections(); } catch (_) {}      // a stream that is still open would hold up the stop
     setTimeout(() => process.exit(0), 3000).unref();
   };
   process.on('SIGINT',  _shutdown);

@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import Sidebar from './components/Sidebar';
 import PhoneBar, { useSideMenu } from './components/PhoneBar';
 import AppUpdate from './components/AppUpdate';
+import NewVersion from './components/NewVersion';
 import TitleBar from './components/TitleBar';
 import ToastStack from './components/ToastStack';
-import MoviePlayer from './components/MoviePlayer';
 import WatchTimeGuard from './components/WatchTimeGuard';
 import WatchTogether from './components/WatchTogether';
 import InvitationPage from './components/InvitationPage';
@@ -20,28 +20,10 @@ import { TitleMenuProvider } from './components/TitleMenu';
 import HomePage from './pages/HomePage';
 import MoviesPage from './pages/MoviesPage';
 import TVShowsPage from './pages/TVShowsPage';
-import DiscoverPage from './pages/DiscoverPage';
-import { MusicPage, MusicVideosPage } from './pages/MediaPages';
-import CustomLibraryPage from './pages/CustomLibraryPage';
-import IPTVPage from './pages/IPTVPage';
-import GuidePage from './pages/GuidePage';
-import AssistantPage from './pages/AssistantPage';
 
-import SettingsPage from './pages/SettingsPage';
-import AutoCollectionsPage from './pages/AutoCollectionsPage';
-import SchedulerPage from './pages/SchedulerPage';
-import CollectionsPage from './pages/CollectionsPage';
 import sendJson from './utils/sendJson';
-import UsersPage from './pages/UsersPage';
-import DashboardPage from './pages/DashboardPage';
-import RequestsPage from './pages/RequestsPage';
-import SafetyPage from './pages/SafetyPage';
-import YourYearPage from './pages/YourYearPage';
+import lazyPage, { preloadPages } from './utils/lazyPage';
 import SearchBar from './components/SearchBar';
-import DownloadsPage from './pages/DownloadsPage';
-import StreamForgePage from './pages/StreamForgePage';
-import MediaSettingsPage from './pages/MediaSettingsPage';
-import EncoderPage from './pages/EncoderPage';
 import LoginScreen from './components/LoginScreen';
 import OrionSplash from './components/OrionSplash';
 import ServerGate from './components/ServerGate';
@@ -52,6 +34,29 @@ import './modern.css';
 import { TrailerPreviewProvider, useCardTrailerPlaying } from './components/TrailerPreviews';
 import './index.css';
 import './phone.css';
+
+// Home, Movies and TV Shows come with the first file, everything else when it is opened or when the browser has time.
+const MusicPage = lazyPage(() => import('./pages/MediaPages'), 'MusicPage');
+const MusicVideosPage = lazyPage(() => import('./pages/MediaPages'), 'MusicVideosPage');
+const DiscoverPage = lazyPage(() => import('./pages/DiscoverPage'));
+const CustomLibraryPage = lazyPage(() => import('./pages/CustomLibraryPage'));
+const IPTVPage = lazyPage(() => import('./pages/IPTVPage'));
+const GuidePage = lazyPage(() => import('./pages/GuidePage'));
+const AssistantPage = lazyPage(() => import('./pages/AssistantPage'));
+const SettingsPage = lazyPage(() => import('./pages/SettingsPage'));
+const AutoCollectionsPage = lazyPage(() => import('./pages/AutoCollectionsPage'));
+const CollectionsPage = lazyPage(() => import('./pages/CollectionsPage'));
+const UsersPage = lazyPage(() => import('./pages/UsersPage'));
+const DashboardPage = lazyPage(() => import('./pages/DashboardPage'));
+const RequestsPage = lazyPage(() => import('./pages/RequestsPage'));
+const SafetyPage = lazyPage(() => import('./pages/SafetyPage'));
+const YourYearPage = lazyPage(() => import('./pages/YourYearPage'));
+const DownloadsPage = lazyPage(() => import('./pages/DownloadsPage'));
+const StreamForgePage = lazyPage(() => import('./pages/StreamForgePage'));
+const EncoderPage = lazyPage(() => import('./pages/EncoderPage'));
+const MoviePlayer = lazyPage(() => import('./components/MoviePlayer'));
+const PAGES = [MoviePlayer, GuidePage, CollectionsPage, DiscoverPage, MusicPage, RequestsPage, DownloadsPage, SafetyPage, CustomLibraryPage];
+const SERVER_PAGES = [DashboardPage, SettingsPage, StreamForgePage, UsersPage, IPTVPage, EncoderPage, AssistantPage, AutoCollectionsPage, YourYearPage];
 
 function ClearlogoTitle({ title, section }) {
   const [imgOk, setImgOk] = React.useState(true);
@@ -239,7 +244,7 @@ function AccessDenied({ onHome }) {
 
 function AppContent() {
   const { activeSection, setActiveSection, playerOpen, searchQuery, search, currentUser, isAdmin, setCurrentUser, playMedia, closePlayer, customLibraries, episode, openEpisode, closeEpisode } = useApp();
-  useFreshVersion(activeSection, playerOpen);
+  const version = useFreshVersion(activeSection, playerOpen);
   const [menuOpen, setMenuOpen] = useSideMenu(activeSection);
   const [invitation, setInvitation] = useState(invited);
   const [detailItem, setDetailItem] = useState(null);
@@ -250,6 +255,8 @@ function AppContent() {
   useBack(playerOpen, closePlayer);
   const [detailList, setDetailList] = useState([]);
   const [selectedTVShow, setSelectedTVShow] = useState(null);
+
+  useEffect(() => (currentUser ? preloadPages(isAdmin ? [...PAGES, ...SERVER_PAGES] : PAGES) : undefined), [currentUser, isAdmin]);
 
   // Clear detail state when navigating away via sidebar
   useEffect(() => {
@@ -347,7 +354,7 @@ function AppContent() {
   return (
     <div className="app-layout">
       <LibrarySplash />
-      {!playerOpen && <AppUpdate />}
+      {!playerOpen && (version.outdated ? <NewVersion onReload={version.reload} /> : <AppUpdate />)}
       {activeSection !== 'home' && <GlobalBackground />}
       <Sidebar menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
       <div className="main-content">
@@ -356,7 +363,7 @@ function AppContent() {
           <SearchBar className="home-search" />
         )}
         <div className="fade-in" key={activeSection + (showingDetail ? 'detail' : '')}>
-          <PageBoundary>{showingDetail ? (() => {
+          <PageBoundary><Suspense fallback={<p role="status" style={{ padding: 48, color: 'var(--text-muted)' }}>Loading…</p>}>{showingDetail ? (() => {
             const idx = detailList.findIndex(m => m.id === detailItem.id);
             const prev = idx > 0 ? detailList[idx-1] : null;
             const next = idx < detailList.length-1 ? detailList[idx+1] : null;
@@ -373,14 +380,14 @@ function AppContent() {
                 />
               </div>
             );
-          })() : renderPage()}</PageBoundary>
+          })() : renderPage()}</Suspense></PageBoundary>
         </div>
       </div>
 
       <PhoneBar menuOpen={menuOpen} onMenu={setMenuOpen} />
 
       {episode && <EpisodeDetails episode={episode.item} list={episode.list} onOpen={item => openEpisode(item, episode.list)} onClose={closeEpisode} />}
-      {playerOpen && <MoviePlayer />}
+      {playerOpen && <Suspense fallback={null}><MoviePlayer /></Suspense>}
       <WatchTimeGuard />
       <WatchTogether />
       <ToastStack />

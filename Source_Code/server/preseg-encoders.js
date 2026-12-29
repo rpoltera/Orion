@@ -61,8 +61,18 @@ const processorEncoder = {
   ],
 };
 
-function encodersFor(info, useCard) {
-  return [useCard ? cardEncoder : null, processorEncoder].filter(e => e && e.supports(info.v));
+// The processor reads the file and the card writes it: for when the card's reader is full.
+const sharedEncoder = {
+  name: 'graphics card, read by the processor',
+  supports: v => cardEncoder.supports(v),
+  inputArgs: processorEncoder.inputArgs,
+  filters: processorEncoder.filters,
+  videoArgs: cardEncoder.videoArgs,
+};
+
+function encodersFor(info, useCard, readerFull = false) {
+  const onCard = readerFull ? [sharedEncoder, cardEncoder] : [cardEncoder];
+  return [...(useCard ? onCard : []), processorEncoder].filter(e => e.supports(info.v));
 }
 
 function buildArgs(encoder, filePath, tempDir, info, frame) {
