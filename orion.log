@@ -1,0 +1,163 @@
+[RestartSurvive] found 0 orphan ffmpeg: 0 channel outputs held for adoption, 0 killed
+[FFmpeg] Using /usr/bin/ffmpeg
+[Config] Loading from: /home/runner/work/_temp/orion/orion/config.json
+[Config] No config file found — using defaults
+[DB] better-sqlite3 opened: /home/runner/work/_temp/orion/orion/orion.db
+[DB] Loaded — Movies: 0, TV: 0
+ [DB] Loaded — Movies: 0, TV: 0
+[HLS] Engine initialized. Cache: /home/runner/work/_temp/orion/orion/hls_cache
+[Auth] API authentication enabled
+[Scheduler] periodic tick started (60s)
+[Watcher] watching library folders (every 30s)
+[SF/Preseg] Loaded 0 queued items from preseg.json (0 zombies reset)
+[SF/Preseg] Init: 0 items in DB, 0 queued, 0 pending shows
+[Capabilities] GPUs: 0 | encoder: h264_qsv | accel: qsv | CPU: 4 cores | RAM: 15982 MB | workers: 1 | keepAlive cap: 1
+[Capabilities] No GPU detected — using CPU encoding. Expect slower transcodes; worker count reduced accordingly.
+[SF] Mounted StreamForge engine — 0 channels, 0 Orion items bridged
+[SF] Using ffmpeg: /usr/bin/ffmpeg
+[SF] Hardware encoder: libx264
+[PlayoutEngine] Starting â€” 0 channels
+[SF] All routes mounted at /api/sf/* and /sf/*
+[StreamForge] Mounted at /api/sf — data dir: /home/runner/work/_temp/orion/orion/sf
+[Orion] Running on http://localhost:3001
+[Orion] Movies: 0 | TV: 0 | Users: 0
+[Player] for everybody who watches: port 3010
+[REQ] GET /api/health
+[REQ] POST /api/setup/init
+[Setup] Admin account created for: Tester
+[REQ] POST /api/library/scan
+[Scan] /home/runner/work/_temp/orion/movies → 1 new movies files
+[REQ] GET /api/library/movies?limit=5
+[HW] Detected encoder: libx264
+[Server] Hardware encoder: libx264
+[Merge] No duplicate tmdbId shows found
+[REQ] GET /api/health
+[REQ] GET /
+[REQ] GET /static/js/main.95cc7b64.js
+[REQ] GET /static/css/main.11276ea9.css
+[REQ] GET /api/health
+[REQ] GET /orion-splash.jpg
+[REQ] GET /api/setup/status
+[REQ] GET /static/js/422.b6eabcaf.chunk.js
+[REQ] GET /api/library/movies?page=0&limit=250
+[REQ] GET /api/library/tvShows/grouped?page=0&limit=250
+[Cache] Grouped shows built: 0 shows (0 merged by TMDB ID)
+[REQ] GET /api/library/music?page=0&limit=250
+[REQ] GET /api/library/musicVideos?page=0&limit=250
+[REQ] GET /api/users
+[REQ] GET /api/library/paths/movies
+[REQ] GET /api/library/paths/tvShows
+[REQ] GET /api/library/paths/music
+[REQ] GET /api/library/paths/musicVideos
+[REQ] GET /api/hardware
+[REQ] GET /api/custom-libraries
+[REQ] GET /api/iptv/channels
+[Socket] Connected: dD5xy_T1gi2YL74KAAAB
+[REQ] POST /api/auth/login
+[REQ] GET /logo.png
+[Socket] Disconnected: dD5xy_T1gi2YL74KAAAB
+[REQ] GET /api/apps/newest
+[REQ] GET /api/library/paths/movies
+[REQ] GET /api/library/paths/tvShows
+[REQ] GET /api/assistant/config
+[REQ] GET /api/services
+[REQ] GET /api/trailers/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/title-words/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/watchlist
+[REQ] GET /api/config
+[REQ] GET /api/collections?slim=1
+[REQ] GET /api/autocollections/holidays/featured
+[REQ] GET /api/continue-watching
+[REQ] GET /api/recommendations/movies
+[REQ] GET /api/recommendations/tv
+[REQ] GET /api/recently-released/movies?months=6
+[REQ] GET /api/party/invitations
+[REQ] GET /api/library/movies?page=0&limit=250
+[REQ] GET /api/library/tvShows/grouped?page=0&limit=250
+[REQ] GET /api/library/music?page=0&limit=250
+[REQ] GET /api/library/musicVideos?page=0&limit=250
+[REQ] GET /api/watchlist
+[REQ] GET /api/home-trailer/4af1880e-e174-4e64-9448-2bf339f780be
+[Socket] Connected: 4n9mSb9njyEWtkzhAAAD
+[REQ] GET /api/library/paths/movies
+[REQ] GET /api/library/paths/tvShows
+[REQ] GET /api/roku/scenes/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/library/paths/music
+[REQ] GET /api/library/paths/musicVideos
+[REQ] GET /api/custom-libraries
+[REQ] GET /api/hardware
+[REQ] GET /api/iptv/channels
+[REQ] GET /api/library/probe/status
+[REQ] GET /api/collections?mediaType=movies&slim=1
+[REQ] GET /api/trailers/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/home-trailer/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/roku/scenes/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /static/js/441.3feded80.chunk.js
+[REQ] GET /static/css/557.9fff317a.chunk.css
+[REQ] GET /static/js/557.c81a2d0f.chunk.js
+[REQ] GET /static/css/531.87334c33.chunk.css
+[REQ] GET /static/js/531.c6e19818.chunk.js
+[REQ] GET /static/js/136.bfa6460f.chunk.js
+[REQ] GET /api/watch-time
+[REQ] GET /api/cinema/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /static/js/32.cac99729.chunk.js
+[REQ] GET /api/playback/choices/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/playback/speed
+[REQ] GET /api/markers/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/chapters/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /static/js/629.3b995c8d.chunk.js
+[REQ] POST /api/playback/start
+[REQ] GET /static/js/819.2c5fed82.chunk.js
+[HLS] Probe: video=h264 audio=aac
+[HLS] Video: stream copy
+[HLS] Audio: stream copy (aac)
+[HLS] Starting: Color Bars (2020).mkv @ original encoder=libx264
+[HLS] FFmpeg cmd: /usr/bin/ffmpeg -hide_banner -loglevel error -i /home/runner/work/_temp/orion/movies/Color Bars (2020)/Color Bars (2020).mkv -c:v copy -map...
+[HLS] Seg dir: /home/runner/work/_temp/orion/orion/hls_cache/1b1e1d76b1e8
+[HLS] FFmpeg exists: true
+[REQ] GET /static/js/652.e1a6f332.chunk.js
+[REQ] GET /static/js/326.aaa347f0.chunk.js
+[REQ] GET /static/js/805.01ecfa5f.chunk.js
+[REQ] GET /api/hls/1b1e1d76b1e8/index.m3u8
+[HLS] FFmpeg exited code=0 stderr=
+[REQ] GET /api/streams?path=%2Fhome%2Frunner%2Fwork%2F_temp%2Forion%2Fmovies%2FColor%20Bars%20(2020)%2FColor%20Bars%20(2020).mkv
+[REQ] GET /api/subtitles/4af1880e-e174-4e64-9448-2bf339f780be/tracks
+[REQ] GET /api/seek-pictures/4af1880e-e174-4e64-9448-2bf339f780be.bif
+[Socket] Disconnected: 4n9mSb9njyEWtkzhAAAD
+[REQ] GET /
+[REQ] GET /api/health
+[REQ] GET /orion-splash.jpg
+[REQ] GET /logo.png
+[REQ] GET /api/apps/newest
+[REQ] GET /api/library/paths/movies
+[REQ] GET /api/assistant/config
+[REQ] GET /api/watchlist
+[REQ] GET /api/config
+[REQ] GET /api/library/paths/tvShows
+[REQ] GET /api/collections?slim=1
+[REQ] GET /api/autocollections/holidays/featured
+[REQ] GET /api/continue-watching
+[REQ] GET /api/recently-released/movies?months=6
+[REQ] GET /api/recommendations/movies
+[REQ] GET /api/recommendations/tv
+[REQ] GET /api/party/invitations
+[REQ] GET /api/library/movies?page=0&limit=250
+[REQ] GET /api/library/tvShows/grouped?page=0&limit=250
+[REQ] GET /api/library/music?page=0&limit=250
+[REQ] GET /api/library/musicVideos?page=0&limit=250
+[REQ] GET /api/services
+[REQ] GET /api/watchlist
+[REQ] GET /api/library/paths/movies
+[REQ] GET /api/library/paths/tvShows
+[REQ] GET /api/custom-libraries
+[REQ] GET /api/library/paths/music
+[REQ] GET /api/library/paths/musicVideos
+[REQ] GET /api/hardware
+[Socket] Connected: cH1iD588mw0UafA5AAAF
+[REQ] GET /api/trailers/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/title-words/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/iptv/channels
+[REQ] GET /api/home-trailer/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/roku/scenes/4af1880e-e174-4e64-9448-2bf339f780be
+[REQ] GET /api/library/probe/status
+[Socket] Disconnected: cH1iD588mw0UafA5AAAF
