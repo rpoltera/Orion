@@ -1,0 +1,7 @@
+{"scanning":true,"message":"Scan started in background..."}ready
+ok: the player has its own port 
+ok: its page is there 
+ok: the viewer signs in 
+ok: the film is in the library 
+ok: converting starts 
+ok: converted video arrives 

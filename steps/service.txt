@@ -1,0 +1,6 @@
+
+State     : Running
+StartMode : Auto
+StartName : NT AUTHORITY\LocalService
+PathName  : "C:\Program Files\Orion Server\orion-service.exe"
+

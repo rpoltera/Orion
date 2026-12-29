@@ -1,0 +1,24 @@
+2026-12-29 22:27:23,279 DEBUG - Starting WinSW in console mode
+2026-12-29 22:27:23,308 INFO  - Installing service 'Orion Media Server (Orion)'...
+2026-12-29 22:27:23,346 INFO  - Service 'Orion Media Server (Orion)' was installed successfully.
+2026-12-29 22:27:25,795 DEBUG - Starting WinSW in service mode
+2026-12-29 22:27:25,928 INFO  - Starting C:\Program Files\Orion Server\node.exe --max-old-space-size=4096 server\index.js
+2026-12-29 22:27:25,953 INFO  - Started process 5904
+2026-12-29 22:27:25,962 DEBUG - Forwarding logs of the process System.Diagnostics.Process (node) to WinSW.SizeBasedRollingLogAppender
+2026-12-29 22:27:40,978 INFO  - Stopping Orion
+2026-12-29 22:27:40,979 DEBUG - ProcessKill 5904
+2026-12-29 22:27:40,986 DEBUG - Stopping process 5904...
+2026-12-29 22:27:41,003 DEBUG - Process 5904 canceled with code 0.
+2026-12-29 22:27:41,007 INFO  - Finished Orion
+2026-12-29 22:27:56,688 DEBUG - Starting WinSW in service mode
+2026-12-29 22:27:56,823 INFO  - Starting C:\Program Files\Orion Server\node.exe --max-old-space-size=4096 server\index.js
+2026-12-29 22:27:57,367 INFO  - Started process 2216
+2026-12-29 22:27:57,377 DEBUG - Forwarding logs of the process System.Diagnostics.Process (node) to WinSW.SizeBasedRollingLogAppender
+2026-12-29 22:28:19,962 INFO  - Stopping Orion
+2026-12-29 22:28:19,962 DEBUG - ProcessKill 2216
+2026-12-29 22:28:19,973 DEBUG - Stopping process 2216...
+2026-12-29 22:28:19,996 DEBUG - Process 2216 canceled with code 0.
+2026-12-29 22:28:20,000 INFO  - Finished Orion
+2026-12-29 22:28:20,655 DEBUG - Starting WinSW in console mode
+2026-12-29 22:28:20,683 INFO  - Uninstalling service 'Orion Media Server (Orion)'...
+2026-12-29 22:28:20,688 INFO  - Service 'Orion Media Server (Orion)' was uninstalled successfully.
