@@ -1,0 +1,24 @@
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/3b8d18d4-780a-4442-adbf-862c5ff341a9
+2026-12-29 22:44:35.425 Orion Helper[3180:12145] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-29 22:44:35.425 Orion Helper[3180:12156] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-29 22:44:35.462 Orion Helper[3180:12145] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+ok: the page that asks for the address
+ok: a wrong address is refused
+2026-12-29 22:44:39.591 Orion Helper[3180:12145] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-29 22:44:39.592 Orion Helper[3180:12145] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-29 22:44:39.593 Orion Helper[3180:12145] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+ok: Orion's player
+ok: the sign-in
+ok: the pages of the player
+ok: no page wider than the screen
+ok: the film
+ok: its Play button
+ok: the film plays
+ok: on the whole screen
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/52c3e695-aa38-4e51-9d5b-17ca989dd9b8
+2026-12-29 22:44:58.020 Orion Helper[3636:13830] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+ok: still signed in after a restart
+ok: the app says its version
+all good
