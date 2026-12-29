@@ -1,0 +1,90 @@
+[RestartSurvive] found 0 orphan ffmpeg: 0 channel outputs held for adoption, 0 killed
+[FFmpeg] Using /opt/homebrew/bin/ffmpeg
+[Config] Loading from: /Users/runner/Library/Application Support/Orion/config.json
+[Config] No config file found — using defaults
+[DB] better-sqlite3 opened: /Users/runner/Library/Application Support/Orion/orion.db
+[DB] Loaded — Movies: 0, TV: 0
+ [DB] Loaded — Movies: 0, TV: 0
+[HLS] Engine initialized. Cache: /Users/runner/Library/Application Support/Orion/hls_cache
+[Auth] API authentication enabled
+[Scheduler] periodic tick started (60s)
+[Watcher] watching library folders (every 30s)
+[SF/Preseg] Loaded 0 queued items from preseg.json (0 zombies reset)
+[SF/Preseg] Init: 0 items in DB, 0 queued, 0 pending shows
+[LoopMon] event loop blocked 227ms by execFileSync: ffmpeg -hide_banner -encoders
+[Capabilities] GPUs: 0 | encoder: h264_videotoolbox | accel: videotoolbox | CPU: 3 cores | RAM: 7168 MB | workers: 1 | keepAlive cap: 1
+[Capabilities] No GPU detected — using CPU encoding. Expect slower transcodes; worker count reduced accordingly.
+[SF] Mounted StreamForge engine — 0 channels, 0 Orion items bridged
+[SF] Using ffmpeg: /opt/homebrew/bin/ffmpeg
+[SF] Hardware encoder: libx264
+[PlayoutEngine] Starting â€” 0 channels
+[SF] All routes mounted at /api/sf/* and /sf/*
+[StreamForge] Mounted at /api/sf — data dir: /Users/runner/Library/Application Support/Orion/sf
+[Orion] Running on http://localhost:3001
+[Orion] Movies: 0 | TV: 0 | Users: 0
+[Player] for everybody who watches: port 3010
+[REQ] GET /api/health
+[HW] Detected encoder: h264_videotoolbox
+[Server] Hardware encoder: h264_videotoolbox
+[SF] hwAccel auto-set to: cpu (NVIDIA dev: false, encoder: h264_videotoolbox)
+[Merge] No duplicate tmdbId shows found
+[REQ] GET /api/health
+[REQ] POST /api/setup/init
+[Setup] Admin account created for: Tester
+[REQ] POST /api/library/scan
+[Scan] /Users/runner/Films/movies → 1 new movies files
+[REQ] GET /api/library/movies?limit=5
+[REQ] GET /api/health
+[REQ] GET /
+[REQ] POST /api/auth/login
+[REQ] GET /api/library/movies?limit=5
+[REQ] POST /api/playback/start
+[HLS] Probe: video=h264 audio=aac
+[HLS] Video: encoding with h264_videotoolbox
+[HLS] Audio: stream copy (aac)
+[HLS] Starting: Color Bars (2020).mkv @ 480p encoder=h264_videotoolbox
+[HLS] FFmpeg cmd: /opt/homebrew/bin/ffmpeg -hide_banner -loglevel error -i /Users/runner/Films/movies/Color Bars (2020)/Color Bars (2020).mkv -vf scale=854:-2 -c:v...
+[HLS] Seg dir: /Users/runner/Library/Application Support/Orion/hls_cache/0d58a73ed222
+[HLS] FFmpeg exists: true
+[HLS/ffmpeg] IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+[REQ] GET /api/hls/0d58a73ed222/index.m3u8
+[HLS] FFmpeg exited code=0 stderr=IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
+[RestartSurvive] found 0 orphan ffmpeg: 0 channel outputs held for adoption, 0 killed
+[Auth] restored 2 active session(s)
+[FFmpeg] Using /opt/homebrew/bin/ffmpeg
+[Config] Loading from: /Users/runner/Library/Application Support/Orion/config.json
+[Config] Loaded — no API keys set
+[DB] better-sqlite3 opened: /Users/runner/Library/Application Support/Orion/orion.db
+[DB] Loaded — Movies: 1, TV: 0
+ [DB] Loaded — Movies: 1, TV: 0
+[HLS] Engine initialized. Cache: /Users/runner/Library/Application Support/Orion/hls_cache
+[Auth] API authentication enabled
+[Scheduler] periodic tick started (60s)
+[Watcher] watching library folders (every 30s)
+[SF/Preseg] Loaded 0 queued items from preseg.json (0 zombies reset)
+[SF/Preseg] Init: 0 items in DB, 0 queued, 0 pending shows
+[Capabilities] GPUs: 0 | encoder: h264_videotoolbox | accel: videotoolbox | CPU: 3 cores | RAM: 7168 MB | workers: 1 | keepAlive cap: 1
+[Capabilities] No GPU detected — using CPU encoding. Expect slower transcodes; worker count reduced accordingly.
+[SF] Mounted StreamForge engine — 0 channels, 1 Orion items bridged
+[SF] Using ffmpeg: /opt/homebrew/bin/ffmpeg
+[SF] Hardware encoder: libx264
+[PlayoutEngine] Starting â€” 0 channels
+[SF] All routes mounted at /api/sf/* and /sf/*
+[StreamForge] Mounted at /api/sf — data dir: /Users/runner/Library/Application Support/Orion/sf
+[Orion] Running on http://localhost:3001
+[Orion] Movies: 1 | TV: 0 | Users: 1
+[Player] for everybody who watches: port 3010
+[REQ] GET /api/health
+[REQ] GET /api/health
+[REQ] GET /
+[REQ] POST /api/auth/login
+[REQ] GET /api/library/movies?limit=5
+[REQ] POST /api/playback/start
+[HLS] Probe: video=h264 audio=aac
+[HLS] Video: encoding with libx264
+[HLS] Audio: stream copy (aac)
+[HLS] Starting: Color Bars (2020).mkv @ 480p encoder=libx264
+[HLS] FFmpeg cmd: /opt/homebrew/bin/ffmpeg -hide_banner -loglevel error -i /Users/runner/Films/movies/Color Bars (2020)/Color Bars (2020).mkv -vf scale=854:-2 -c:v...
+[HLS] Seg dir: /Users/runner/Library/Application Support/Orion/hls_cache/0d58a73ed222
+[HLS] FFmpeg exists: true
+[REQ] GET /api/hls/0d58a73ed222/index.m3u8
