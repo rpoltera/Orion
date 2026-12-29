@@ -1,0 +1,96 @@
+Dec 29 22:25:42 runnervmdxvd2 systemd[1]: Started orion.service - Orion Media Server.
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [RestartSurvive] found 0 orphan ffmpeg: 0 channel outputs held for adoption, 0 killed
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [FFmpeg] Using /usr/bin/ffmpeg
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Config] Loading from: /var/lib/orion/config.json
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Config] No config file found — using defaults
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [DB] better-sqlite3 opened: /var/lib/orion/orion.db
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [DB] Loaded — Movies: 0, TV: 0
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]:  [DB] Loaded — Movies: 0, TV: 0
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [HLS] Engine initialized. Cache: /var/lib/orion/hls_cache
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Auth] API authentication enabled
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Scheduler] periodic tick started (60s)
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Watcher] watching library folders (every 30s)
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [SF/Preseg] Loaded 0 queued items from preseg.json (0 zombies reset)
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [SF/Preseg] Init: 0 items in DB, 0 queued, 0 pending shows
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Capabilities] GPUs: 0 | encoder: h264_qsv | accel: qsv | CPU: 4 cores | RAM: 15984 MB | workers: 1 | keepAlive cap: 1
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Capabilities] No GPU detected — using CPU encoding. Expect slower transcodes; worker count reduced accordingly.
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [SF] Mounted StreamForge engine — 0 channels, 0 Orion items bridged
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [SF] Using ffmpeg: /usr/bin/ffmpeg
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [SF] Hardware encoder: libx264
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [PlayoutEngine] Starting â€” 0 channels
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [SF] All routes mounted at /api/sf/* and /sf/*
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [StreamForge] Mounted at /api/sf — data dir: /var/lib/orion/sf
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Orion] Running on http://localhost:3001
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Orion] Movies: 0 | TV: 0 | Users: 0
+Dec 29 22:25:42 runnervmdxvd2 orion[8975]: [Player] for everybody who watches: port 3010
+Dec 29 22:25:43 runnervmdxvd2 orion[8975]: [REQ] GET /api/health
+Dec 29 22:25:46 runnervmdxvd2 orion[8975]: [HW] Detected encoder: libx264
+Dec 29 22:25:46 runnervmdxvd2 orion[8975]: [Server] Hardware encoder: libx264
+Dec 29 22:25:47 runnervmdxvd2 orion[8975]: [Merge] No duplicate tmdbId shows found
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] GET /api/health
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] POST /api/setup/init
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [Setup] Admin account created for: Tester
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] POST /api/library/scan
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [Scan] /tmp/films/movies → 1 new movies files
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] GET /api/library/movies?limit=5
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] GET /api/health
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] GET /
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] POST /api/auth/login
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] GET /api/library/movies?limit=5
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [REQ] POST /api/playback/start
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [HLS] Probe: video=h264 audio=aac
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [HLS] Video: encoding with libx264
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [HLS] Audio: stream copy (aac)
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [HLS] Starting: Color Bars (2020).mkv @ 480p encoder=libx264
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [HLS] FFmpeg cmd: /usr/bin/ffmpeg -hide_banner -loglevel error -i /tmp/films/movies/Color Bars (2020)/Color Bars (2020).mkv -vf scale=854:-2 -c:v...
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [HLS] Seg dir: /var/lib/orion/hls_cache/4aaf3c91700d
+Dec 29 22:25:48 runnervmdxvd2 orion[8975]: [HLS] FFmpeg exists: true
+Dec 29 22:25:49 runnervmdxvd2 orion[8975]: [REQ] GET /api/hls/4aaf3c91700d/index.m3u8
+Dec 29 22:25:58 runnervmdxvd2 orion[8975]: [HLS] FFmpeg exited code=0 stderr=
+Dec 29 22:26:35 runnervmdxvd2 systemd[1]: Stopping orion.service - Orion Media Server...
+Dec 29 22:26:35 runnervmdxvd2 systemd[1]: orion.service: Deactivated successfully.
+Dec 29 22:26:35 runnervmdxvd2 systemd[1]: Stopped orion.service - Orion Media Server.
+Dec 29 22:26:35 runnervmdxvd2 systemd[1]: orion.service: Consumed 25.437s CPU time.
+Dec 29 22:26:35 runnervmdxvd2 systemd[1]: Started orion.service - Orion Media Server.
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [RestartSurvive] found 0 orphan ffmpeg: 0 channel outputs held for adoption, 0 killed
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Auth] restored 2 active session(s)
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [FFmpeg] Using /usr/bin/ffmpeg
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Config] Loading from: /var/lib/orion/config.json
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Config] Loaded — no API keys set
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [DB] better-sqlite3 opened: /var/lib/orion/orion.db
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [DB] Loaded — Movies: 1, TV: 0
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]:  [DB] Loaded — Movies: 1, TV: 0
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [HLS] Engine initialized. Cache: /var/lib/orion/hls_cache
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Auth] API authentication enabled
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Scheduler] periodic tick started (60s)
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Watcher] watching library folders (every 30s)
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [SF/Preseg] Loaded 0 queued items from preseg.json (0 zombies reset)
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [SF/Preseg] Init: 0 items in DB, 0 queued, 0 pending shows
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Capabilities] GPUs: 0 | encoder: h264_qsv | accel: qsv | CPU: 4 cores | RAM: 15984 MB | workers: 1 | keepAlive cap: 1
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Capabilities] No GPU detected — using CPU encoding. Expect slower transcodes; worker count reduced accordingly.
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [SF] Mounted StreamForge engine — 0 channels, 1 Orion items bridged
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [SF] Using ffmpeg: /usr/bin/ffmpeg
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [SF] Hardware encoder: libx264
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [PlayoutEngine] Starting â€” 0 channels
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [SF] All routes mounted at /api/sf/* and /sf/*
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [StreamForge] Mounted at /api/sf — data dir: /var/lib/orion/sf
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Orion] Running on http://localhost:3001
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Orion] Movies: 1 | TV: 0 | Users: 1
+Dec 29 22:26:35 runnervmdxvd2 orion[9346]: [Player] for everybody who watches: port 3010
+Dec 29 22:26:39 runnervmdxvd2 orion[9346]: [HW] Detected encoder: libx264
+Dec 29 22:26:39 runnervmdxvd2 orion[9346]: [Server] Hardware encoder: libx264
+Dec 29 22:26:40 runnervmdxvd2 orion[9346]: [Merge] No duplicate tmdbId shows found
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [REQ] GET /
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [REQ] GET /api/health
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [REQ] GET /
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [REQ] POST /api/auth/login
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [REQ] GET /api/library/movies?limit=5
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [REQ] POST /api/playback/start
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [HLS] Probe: video=h264 audio=aac
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [HLS] Video: encoding with libx264
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [HLS] Audio: stream copy (aac)
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [HLS] Starting: Color Bars (2020).mkv @ 480p encoder=libx264
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [HLS] FFmpeg cmd: /usr/bin/ffmpeg -hide_banner -loglevel error -i /tmp/films/movies/Color Bars (2020)/Color Bars (2020).mkv -vf scale=854:-2 -c:v...
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [HLS] Seg dir: /var/lib/orion/hls_cache/4aaf3c91700d
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [HLS] FFmpeg exists: true
+Dec 29 22:26:43 runnervmdxvd2 orion[9346]: [REQ] GET /api/hls/4aaf3c91700d/index.m3u8

@@ -1,0 +1,89 @@
+
+[36m== Tools: Node.js and FFmpeg[m
+
+Running kernel seems to be up-to-date.
+
+Restarting services...
+ systemctl restart packagekit.service php8.3-fpm.service
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+
+[36m== Orion itself[m
+warning: filtering not recognized by server, ignoring
+
+added 1426 packages in 13s
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+rebuilt dependencies successfully
+
+> orion@2.0.0 react-build
+> react-scripts build
+
+Creating an optimized production build...
+Browserslist: browsers data (caniuse-lite) is 9 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+Browserslist: browsers data (caniuse-lite) is 9 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+Browserslist: browsers data (caniuse-lite) is 9 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+Browserslist: browsers data (caniuse-lite) is 9 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+Compiled successfully.
+
+File sizes after gzip:
+
+  156.84 kB  build/static/js/441.3feded80.chunk.js
+  128.01 kB  build/static/js/main.95cc7b64.js
+  52.81 kB   build/static/js/770.5cd7977c.chunk.js
+  46.03 kB   build/static/js/139.183059bd.chunk.js
+  20.39 kB   build/static/js/557.c81a2d0f.chunk.js
+  17.49 kB   build/static/js/837.69b3aec0.chunk.js
+  14 kB      build/static/js/294.11262249.chunk.js
+  13.03 kB   build/static/js/422.b6eabcaf.chunk.js
+  11.98 kB   build/static/css/main.11276ea9.css
+  10.91 kB   build/static/js/517.e9bf6d8f.chunk.js
+  7.52 kB    build/static/js/619.526039af.chunk.js
+  4.83 kB    build/static/js/994.0a08112d.chunk.js
+  4.4 kB     build/static/js/326.aaa347f0.chunk.js
+  3.73 kB    build/static/js/629.3b995c8d.chunk.js
+  2.99 kB    build/static/js/531.c6e19818.chunk.js
+  2.53 kB    build/static/js/805.01ecfa5f.chunk.js
+  1.61 kB    build/static/js/481.4cced432.chunk.js
+  1.53 kB    build/static/js/487.0cb20ec4.chunk.js
+  1.27 kB    build/static/js/136.bfa6460f.chunk.js
+  1.25 kB    build/static/js/32.cac99729.chunk.js
+  1.21 kB    build/static/js/652.e1a6f332.chunk.js
+  1.12 kB    build/static/js/819.2c5fed82.chunk.js
+  1.08 kB    build/static/css/531.87334c33.chunk.css
+  942 B      build/static/css/294.a9fc1818.chunk.css
+  647 B      build/static/css/481.74e72992.chunk.css
+  392 B      build/static/css/994.2203c428.chunk.css
+  294 B      build/static/css/557.9fff317a.chunk.css
+
+The project was built assuming it is hosted at ./.
+You can control this with the homepage field in your package.json.
+
+The build folder is ready to be deployed.
+
+Find out more about deployment here:
+
+  https://cra.link/deployment
+
+
+[36m== Starting it[m
+
+[36m== Orion runs[m
+Open http://10.1.0.47:3001 and make your account. That address is for admins.
+Everybody else watches at http://10.1.0.47:3010
+To update later, enter in this container: orion-update

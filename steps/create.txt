@@ -1,0 +1,24 @@
+-- auto, from the window
+ok: pveam download local ubuntu-24.04-standard_24.04-2_amd64.tar.zst
+ok: pct create 105 local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst --hostname orion --cores 4 --memory 4096 --net0 name=eth0,bridge=vmbr0,ip=dhcp --rootfs local-lvm:32 --unprivileged 0 --features nesting=1 --ostype ubuntu --onboot 1 --cmode shell
+ok: pct start 105
+ok: in: bash /root/install-orion.sh
+ok: no chpasswd
+-- auto, without any window
+ok: pct create 105 local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst --hostname orion --cores 4 --memory 4096 --net0 name=eth0,bridge=vmbr0,ip=dhcp --rootfs local-lvm:32 --unprivileged 0 --features nesting=1 --ostype ubuntu --onboot 1 --cmode shell
+ok: in: bash /root/install-orion.sh
+ok: no ^window
+-- custom, the usual answers and a password
+ok: pct create 105 local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst --hostname orion --cores 4 --memory 4096 --net0 name=eth0,bridge=vmbr0,ip=dhcp --rootfs local-lvm:32 --unprivileged 0 --features nesting=1 --ostype ubuntu --onboot 1 --cmode tty
+ok: in: chpasswd <<root:secret1
+-- custom, an address of its own and a NAS
+ok: --hostname films --cores 6 --memory 8192 --net0 name=eth0,bridge=vmbr1,ip=192.168.1.50/24,gw=192.168.1.1 --rootfs big:64
+ok: nesting=1,mount=cifs
+ok: --cmode shell
+ok: password=it's $me
+ok: //192.168.1.10/TV\040Shows /mnt/TV_Shows cifs
+ok: in: mount /mnt/movies
+-- cancel, at the start, halfway and at the end
+ok: no ^pct
+ok: no ^pct
+ok: no ^pct
